@@ -257,7 +257,7 @@ La cookie queda vencida (año 1970) y el navegador la borra. **12. `GET /yo` des
 npm test
 ```
 
-76 pruebas del servidor (7 que ya existían y 69 nuevas). Cada archivo y lo que protege:
+104 pruebas del servidor (7 que ya existían, 69 del login y el registro y 28 del inventario de equipos, sección 13). Cada archivo y lo que protege:
 
 | Archivo | Qué comprueba |
 |---------|---------------|
@@ -349,3 +349,45 @@ Se comprobó midiendo en el navegador (sin desborde horizontal en 375, 768 y 102
 
 ### Lo que se comprobó con clics reales
 Contraseña equivocada (error rojo y se conserva el correo) · login del administrador · recargar la página (sigue dentro) · cerrar sesión · login de una cuenta marcada con contraseña temporal (solo aparece el cambio) · contraseña corta, no coincidentes y cambio válido, tras el cual entra con su rol.
+
+---
+
+## 13. Inventario de equipos (`/api/equipos`)
+
+Issue #7. Todas las rutas pasan por `autenticar` (401), `exigirPasswordVigente` (403) y un rol: **consultar** es del encargado y el administrador; **cambiar** el inventario es solo del administrador. El usuario no consulta el inventario.
+
+| Ruta | Quién | Respuesta |
+|------|-------|-----------|
+| `GET /api/equipos` | Encargado, administrador | 200 con la lista; filtros `?tipo=` y `?estado=` (400 si el estado no existe) |
+| `GET /api/equipos/tipos` | Encargado, administrador | 200 con el catálogo de tipos |
+| `GET /api/equipos/:id` | Encargado, administrador | 200 · 404 |
+| `POST /api/equipos` | Administrador | 201 · 400 · 409 |
+| `PATCH /api/equipos/:id` | Administrador | 200 · 400 · 404 · 409 |
+| `DELETE /api/equipos/:id` | Administrador | 204 · 404 · 409 (tiene historial) |
+| `POST /api/equipos/:id/baja` | Administrador | 200 · 400 (sin motivo) · 404 · 409 |
+
+### Crear y editar
+Un equipo se identifica por su **tipo y su número** (la «laptop 12»). Al crear, si no se manda `numero`, el servidor asigna el siguiente libre de ese tipo. Los campos opcionales son `numeroSerie`, `frecuenciaMantenimientoMeses`, `ultimoMantenimiento` y `proximoMantenimiento`; al editar, mandar `null` los vacía.
+
+- El **estado nunca se fija desde fuera**: un equipo nace `disponible`. Lo cambiarán los préstamos, el mantenimiento y la baja.
+- Un número repetido dentro del tipo, o un número de serie repetido, responde **409**. Lo garantizan los índices únicos de la base, aunque dos peticiones lleguen a la vez.
+- Las fechas de mantenimiento son `DATE` y viajan como texto `AAAA-MM-DD`. Se piden con `::text` para que la zona horaria del servidor no pueda correr la fecha un día. El próximo mantenimiento debe ser posterior al último.
+- Un equipo **de baja ya no se edita** (409).
+
+### Eliminar o dar de baja
+La regla del proyecto: **sin historial se elimina; con historial se da de baja**.
+
+- **Eliminar** borra el equipo y anota `eliminar_equipo` en la auditoría, en **una sola sentencia** SQL (un `DELETE` dentro de un `WITH` que alimenta el `INSERT` de la auditoría): o ocurre todo o no ocurre nada. Los préstamos y mantenimientos apuntan al equipo con `ON DELETE RESTRICT`, así que la propia base impide borrar uno con historial y el servidor responde 409 sugiriendo la baja.
+- **Dar de baja** exige un **motivo** (no puede ser solo espacios). Pone el estado `de_baja` con su fecha y anota `baja_equipo` en la auditoría con el motivo y quién lo hizo. El historial se conserva. Un equipo `prestado` no se da de baja (409): primero se registra la devolución.
+
+### La pantalla
+Sigue el boceto del proyecto (carpeta *Relevo-mockups*): barra lateral con el logo, la navegación y la cuenta, las tipografías Archivo, Instrument Sans e IBM Plex Mono, y un color de acento por rol (administrador teal, encargado índigo). Hoy la barra tiene una sola sección; Préstamos, Avisos, Cuentas y las demás se agregan cuando existan sus pantallas. El usuario conserva la pantalla de antes, porque no consulta el inventario.
+
+- **Administrador, Equipos:** tabla con búsqueda, estado, próximo mantenimiento y número de préstamos. En cada fila se ofrece **solo la acción que cabe**: *Eliminar* si no tiene historial, *Dar de baja* si lo tiene, y ninguna si está prestado (primero se devuelve) o ya de baja. Para eso cada equipo trae del servidor su número de **préstamos** y si **tieneHistorial** (préstamos o mantenimientos). Es solo comodidad de la pantalla: el servidor aplica la misma regla. *Nuevo equipo* y *Editar* abren una página con una **vista previa de la tarjeta**; *Dar de baja* y *Eliminar* abren una ventana emergente con el motivo obligatorio o la confirmación.
+- **Encargado, Inventario:** solo lectura. Una tarjeta por equipo, filtros por tipo con su cantidad y búsqueda.
+- **Fuera de este issue:** la columna *Con* (quién tiene el equipo) depende de crear préstamos, y la ficha del equipo del mantenimiento.
+
+El estado se muestra con texto y un símbolo además del color, y las ventanas usan el `<dialog>` del navegador, que deja el foco dentro y se cierra con Escape.
+
+### Pruebas
+`servidor/pruebas/equipos/equipos.test.ts` (28 pruebas): permisos de cada rol en cada ruta (incluido el administrador con contraseña temporal), crear con datos válidos e inválidos, duplicados, editar, eliminar con y sin historial, baja con motivo, repetida y de un equipo prestado, el contador de préstamos y de historial, y que la auditoría guarde lo esperado.
