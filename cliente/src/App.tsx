@@ -3,8 +3,11 @@ import type { ReactNode } from 'react';
 import BarraDeSesion from './components/BarraDeSesion.tsx';
 import CambiarPassword from './CambiarPassword.tsx';
 import { Centrado } from './components/formulario.tsx';
-import Login from './Login.tsx';
 import PanelEstado from './components/PanelEstado.tsx';
+import Equipos from './Equipos.tsx';
+import Inventario from './Inventario.tsx';
+import Login from './Login.tsx';
+import Shell from './Shell.tsx';
 import { useSesion } from './useSesion.ts';
 import type { Rol, Sesion } from './useSesion.ts';
 
@@ -24,6 +27,25 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.tema = tema;
   }, [tema]);
+
+  // Administrador y encargado trabajan con el inventario, en la estructura con barra lateral
+  // del boceto. El administrador gestiona los equipos; el encargado solo los consulta.
+  if (
+    sesion.estado === 'activa' &&
+    !sesion.debeCambiarPassword &&
+    sesion.usuario.rol !== 'usuario'
+  ) {
+    const esAdministrador = sesion.usuario.rol === 'administrador';
+    return (
+      <Shell
+        usuario={sesion.usuario}
+        seccion={esAdministrador ? 'Equipos' : 'Inventario'}
+        cerrarSesion={cerrarSesion}
+      >
+        {esAdministrador ? <Equipos /> : <Inventario />}
+      </Shell>
+    );
+  }
 
   let pantalla: ReactNode;
   switch (sesion.estado) {

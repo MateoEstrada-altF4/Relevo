@@ -1,0 +1,90 @@
+import type { ReactNode } from 'react';
+
+// Iconos de línea del boceto. Son decorativos: el texto que los acompaña dice lo mismo.
+const TRAZOS = {
+  equipos: (
+    <>
+      <path d="M3 8l9-5 9 5v8l-9 5-9-5z" />
+      <path d="M3 8l9 5 9-5M12 13v8" />
+    </>
+  ),
+  mas: <path d="M12 5v14M5 12h14" />,
+  lupa: (
+    <>
+      <circle cx="11" cy="11" r="7" />
+      <path d="M20 20l-4-4" />
+    </>
+  ),
+  atras: <path d="M19 12H5M11 6l-6 6 6 6" />,
+  check: <path d="M5 12l5 5 9-10" />,
+  papelera: (
+    <>
+      <path d="M4 7h16M10 11v6M14 11v6" />
+      <path d="M6 7l1 13h10l1-13M9 7V4h6v3" />
+    </>
+  ),
+  escudo: (
+    <>
+      <path d="M12 3l8 3v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6z" />
+      <path d="M9 12l2 2 4-4" />
+    </>
+  ),
+  salir: <path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H10" />,
+  cerrar: <path d="M6 6l12 12M18 6L6 18" />,
+} satisfies Record<string, ReactNode>;
+
+export type NombreIcono = keyof typeof TRAZOS;
+
+export function Icono({ nombre, tamano = 19 }: { nombre: NombreIcono; tamano?: number }) {
+  return (
+    <svg
+      width={tamano}
+      height={tamano}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="flex-none"
+    >
+      {TRAZOS[nombre]}
+    </svg>
+  );
+}
+
+// Logotipo de Relevo: la palabra con la flecha circular en lugar de la "O".
+export function Logo() {
+  return (
+    <span
+      role="img"
+      aria-label="Relevo"
+      className="inline-flex items-center gap-px font-display text-[27px] leading-none font-black tracking-tight text-rl-tinta [font-stretch:112%]"
+    >
+      RELEV
+      <svg width="28" height="28" viewBox="0 0 100 100" aria-hidden="true" className="flex-none">
+        <defs>
+          <linearGradient id="logo-relevo" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#312783" />
+            <stop offset="1" stopColor="#0086FF" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M59.19 13.13A38 38 0 0 1 71.25 81.50"
+          fill="none"
+          stroke="url(#logo-relevo)"
+          strokeWidth="17"
+        />
+        <polygon points="54.67,92.69 81.31,96.43 61.18,66.58" fill="#0086FF" />
+        <path
+          d="M40.81 86.87A38 38 0 0 1 28.75 18.50"
+          fill="none"
+          stroke="url(#logo-relevo)"
+          strokeWidth="17"
+        />
+        <polygon points="45.33,7.31 18.69,3.57 38.82,33.42" fill="#312783" />
+      </svg>
+    </span>
+  );
+}

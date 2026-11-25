@@ -2,6 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 
 export type Rol = 'encargado' | 'administrador' | 'usuario';
 
+export const NOMBRE_ROL: Record<Rol, string> = {
+  encargado: 'Encargado',
+  administrador: 'Administrador',
+  usuario: 'Usuario',
+};
+
 export interface UsuarioSesion {
   id: number;
   nombre: string;
@@ -23,7 +29,7 @@ export type Sesion =
 export const LARGO_PASSWORD = { min: 10, max: 128 } as const;
 
 // Traduce la respuesta de error del servidor a un mensaje para la persona.
-async function mensajeDeError(respuesta: Response): Promise<string> {
+export async function mensajeDeError(respuesta: Response): Promise<string> {
   if (respuesta.status === 503) return 'El servidor no está disponible';
   try {
     const cuerpo = (await respuesta.json()) as { error?: string };
@@ -34,7 +40,7 @@ async function mensajeDeError(respuesta: Response): Promise<string> {
   return 'No se pudo completar la operación';
 }
 
-const SIN_RESPUESTA = 'Sin respuesta del servidor';
+export const SIN_RESPUESTA = 'Sin respuesta del servidor';
 const NO_SE_CERRO_LA_SESION = 'No se pudo cerrar la sesión. Inténtalo de nuevo';
 
 // Lee la sesión actual: 200 con la cuenta, o null si no hay sesión (o el servidor no responde).

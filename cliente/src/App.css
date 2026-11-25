@@ -89,3 +89,44 @@
 body {
   @apply min-h-dvh bg-tema-50 text-tema-950 transition-colors;
 }
+
+/*
+ * Sistema visual del boceto (carpeta Relevo-mockups), usado por las pantallas de equipos
+ * con la barra lateral: tipografías, paleta y un color de acento que depende del rol
+ * (administrador teal, encargado índigo). Las pantallas de acceso siguen con el tema "tema-*".
+ */
+@theme {
+  --font-display: 'Archivo', 'Arial Narrow', Arial, sans-serif;
+  --font-cuerpo: 'Instrument Sans', 'Segoe UI', Arial, sans-serif;
+  --font-datos: 'IBM Plex Mono', Consolas, monospace;
+  --color-rl-fondo: #f2f2f2;
+  --color-rl-tinta: #1a1a1a;
+  --color-rl-suave: #55536b;
+  --color-rl-linea: #dddbe8;
+  --color-rl-entrada: #b9b6cc;
+  --color-rl-hover: #f2f1fa;
+  --color-rl-peligro: #a8390f;
+  --color-rl-celeste: #ccf2ff;
+  --color-rl-verde: #00cc66;
+  --color-rl-arena: #e6c88c;
+  --color-rl-indigo: #312783;
+  --color-rl-teal: #004d70;
+  --color-rl-foco: #0086ff;
+}
+
+:root {
+  --acento: var(--color-rl-teal);
+}
+
+[data-tema='encargado'] {
+  --acento: var(--color-rl-indigo);
+}
+
+@theme inline {
+  --color-acento: var(--acento);
+}
+
+.sistema-rl :focus-visible {
+  outline: 3px solid var(--color-rl-foco);
+  outline-offset: 2px;
+}

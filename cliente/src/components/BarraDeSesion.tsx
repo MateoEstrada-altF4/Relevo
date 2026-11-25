@@ -1,12 +1,7 @@
 import { MensajeDeError } from './formulario.tsx';
 import { useSalir } from '../useSalir.ts';
-import type { Rol, UsuarioSesion } from '../useSesion.ts';
-
-const NOMBRE_ROL: Record<Rol, string> = {
-  encargado: 'Encargado',
-  administrador: 'Administrador',
-  usuario: 'Usuario',
-};
+import { NOMBRE_ROL } from '../useSesion.ts';
+import type { UsuarioSesion } from '../useSesion.ts';
 
 // Quién tiene la sesión abierta, con su rol y el botón para cerrarla. Si el cierre falla,
 // la sesión sigue visible y se muestra el motivo.
