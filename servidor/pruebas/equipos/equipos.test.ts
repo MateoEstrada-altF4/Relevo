@@ -1,0 +1,527 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { after, before, describe, test } from 'node:test';
+import type pg from 'pg';
+import type { Rol } from '../../src/auth/usuarios.ts';
+import { crearApp } from '../../src/app.ts';
+import { crearPool } from '../../src/bd.ts';
+import { borrarUsuariosDePrueba, crearUsuarioDePrueba } from '../ayudas.ts';
+
+const ETIQUETA = 'equipos';
+const LIMITE_ALTO = { maximo: 1000, ventanaMs: 60_000 };
+// Los equipos de prueba llevan este prefijo en el número de serie para poder borrarlos.
+const PREFIJO_SERIE = 'prueba-equipos-';
+
+interface CuerpoEquipo {
+  equipo?: {
+    id: number;
+    tipo: string;
+    numero: number;
+    numeroSerie: string | null;
+    estado: string;
+    ultimoMantenimiento: string | null;
+    proximoMantenimiento: string | null;
+    frecuenciaMantenimientoMeses: number | null;
+    dadoDeBajaEn: string | null;
+    prestamos: number;
+    tieneHistorial: boolean;
+  };
+  equipos?: { id: number; tipo: string; estado: string; prestamos: number }[];
+  tipos?: string[];
+  error?: string;
+  codigo?: string;
+}
+
+describe('/api/equipos (inventario) con la base de datos real', () => {
+  let pool: pg.Pool;
+  let servidor: Server;
+  let url: string;
+  const cookies = {} as Record<Rol, string>;
+
+  before(async () => {
+    pool = crearPool();
+    const app = crearApp({ pool, limiteLogin: LIMITE_ALTO });
+    await new Promise<void>((resolve) => {
+      servidor = app.listen(0, () => {
+        url = `http://localhost:${(servidor.address() as AddressInfo).port}`;
+        resolve();
+      });
+    });
+    for (const rol of ['administrador', 'encargado', 'usuario'] as const) {
+      const cuenta = await crearUsuarioDePrueba(pool, ETIQUETA, { rol });
+      cookies[rol] = await iniciarSesion(cuenta.email, cuenta.password);
+    }
+  });
+
+  after(async () => {
+    servidor.close();
+    await borrarEquiposDePrueba();
+    await pool.query(`delete from persona where nombre like 'Persona prueba equipos %'`);
+    await borrarUsuariosDePrueba(pool, ETIQUETA);
+    await pool.end();
+  });
+
+  async function borrarEquiposDePrueba() {
+    const ids = `select id from equipo where numero_serie like '${PREFIJO_SERIE}%'`;
+    await pool.query(`delete from prestamo where equipo_id in (${ids})`);
+    await pool.query(`delete from mantenimiento where equipo_id in (${ids})`);
+    await pool.query(`delete from equipo where numero_serie like '${PREFIJO_SERIE}%'`);
+  }
+
+  async function iniciarSesion(email: string, password: string): Promise<string> {
+    const r = await fetch(`${url}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    assert.equal(r.status, 200);
+    return (r.headers.getSetCookie()[0] ?? '').split(';')[0];
+  }
+
+  async function pedir(metodo: string, ruta: string, cookie?: string, json?: unknown) {
+    const headers: Record<string, string> = {};
+    if (json !== undefined) headers['content-type'] = 'application/json';
+    if (cookie) headers.cookie = cookie;
+    const r = await fetch(`${url}${ruta}`, {
+      method: metodo,
+      headers,
+      body: json === undefined ? undefined : JSON.stringify(json),
+    });
+    const texto = await r.text();
+    return { estado: r.status, cuerpo: (texto ? JSON.parse(texto) : null) as CuerpoEquipo | null };
+  }
+
+  const serieNueva = () => `${PREFIJO_SERIE}${randomUUID().slice(0, 8)}`;
+
+  // Crea un equipo como administrador y devuelve su id.
+  async function crear(datos: Record<string, unknown> = {}): Promise<number> {
+    const r = await pedir('POST', '/api/equipos', cookies.administrador, {
+      tipo: 'laptop',
+      numeroSerie: serieNueva(),
+      ...datos,
+    });
+    assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
+    return r.cuerpo?.equipo?.id as number;
+  }
+
+  // Un equipo con préstamo: cerrado (historial) o abierto (y el equipo pasa a "prestado").
+  async function prestar(equipoId: number, abierto: boolean) {
+    const persona = await pool.query<{ id: number }>(
+      `insert into persona (nombre) values ($1) returning id`,
+      [`Persona prueba equipos ${randomUUID().slice(0, 8)}`],
+    );
+    const admin = await pool.query<{ id: number }>(
+      `select id from usuario where email like $1 limit 1`,
+      [`prueba-${ETIQUETA}-%@relevo.test`],
+    );
+    await pool.query(
+      `insert into prestamo (equipo_id, persona_id, registrado_por, fecha_salida, fecha_prevista,
+                             fecha_devolucion, devolucion_registrada_por)
+       values ($1, $2, $3::int, current_date - 5, current_date + 7,
+               case when $4::boolean then null else current_date end,
+               case when $4::boolean then null else $3::int end)`,
+      [equipoId, persona.rows[0].id, admin.rows[0].id, abierto],
+    );
+    if (abierto)
+      await pool.query(`update equipo set estado = 'prestado' where id = $1`, [equipoId]);
+  }
+
+  describe('permisos por rol', () => {
+    test('sin sesión todas las rutas responden 401', async () => {
+      for (const [metodo, ruta] of [
+        ['GET', '/api/equipos'],
+        ['GET', '/api/equipos/tipos'],
+        ['GET', '/api/equipos/1'],
+        ['POST', '/api/equipos'],
+        ['PATCH', '/api/equipos/1'],
+        ['DELETE', '/api/equipos/1'],
+        ['POST', '/api/equipos/1/baja'],
+      ] as const) {
+        const r = await pedir(metodo, ruta, undefined, metodo === 'GET' ? undefined : {});
+        assert.equal(r.estado, 401, `${metodo} ${ruta}`);
+      }
+    });
+
+    test('el usuario no puede ni consultar el inventario: 403', async () => {
+      for (const ruta of ['/api/equipos', '/api/equipos/tipos', '/api/equipos/1']) {
+        assert.equal((await pedir('GET', ruta, cookies.usuario)).estado, 403, ruta);
+      }
+    });
+
+    test('el encargado consulta (200) pero no cambia el inventario (403)', async () => {
+      const id = await crear();
+      assert.equal((await pedir('GET', '/api/equipos', cookies.encargado)).estado, 200);
+      assert.equal((await pedir('GET', `/api/equipos/${id}`, cookies.encargado)).estado, 200);
+      assert.equal((await pedir('GET', '/api/equipos/tipos', cookies.encargado)).estado, 200);
+
+      const nuevo = { tipo: 'laptop', numeroSerie: serieNueva() };
+      assert.equal((await pedir('POST', '/api/equipos', cookies.encargado, nuevo)).estado, 403);
+      assert.equal(
+        (await pedir('PATCH', `/api/equipos/${id}`, cookies.encargado, { numero: 9 })).estado,
+        403,
+      );
+      assert.equal((await pedir('DELETE', `/api/equipos/${id}`, cookies.encargado)).estado, 403);
+      assert.equal(
+        (await pedir('POST', `/api/equipos/${id}/baja`, cookies.encargado, { motivo: 'x' })).estado,
+        403,
+      );
+
+      // Nada de eso cambió el equipo.
+      const { rows } = await pool.query(`select estado from equipo where id = $1`, [id]);
+      assert.equal(rows[0].estado, 'disponible');
+    });
+
+    test('un administrador con contraseña temporal pendiente recibe 403', async () => {
+      const cuenta = await crearUsuarioDePrueba(pool, ETIQUETA, {
+        rol: 'administrador',
+        debeCambiarPassword: true,
+      });
+      const cookie = await iniciarSesion(cuenta.email, cuenta.password);
+      const r = await pedir('GET', '/api/equipos', cookie);
+      assert.equal(r.estado, 403);
+      assert.equal(r.cuerpo?.codigo, 'CAMBIAR_PASSWORD');
+    });
+  });
+
+  describe('consultar', () => {
+    test('los tipos son los del catálogo', async () => {
+      const r = await pedir('GET', '/api/equipos/tipos', cookies.administrador);
+      assert.equal(r.estado, 200);
+      for (const tipo of ['laptop', 'monitor', 'cable']) assert.ok(r.cuerpo?.tipos?.includes(tipo));
+    });
+
+    test('cada equipo trae su número de préstamos y si tiene historial', async () => {
+      const sinHistorial = await crear();
+      const conPrestamos = await crear();
+      await prestar(conPrestamos, false);
+      await prestar(conPrestamos, false);
+      const conMantenimiento = await crear();
+      const admin = await pool.query<{ id: number }>(
+        `select id from usuario where email like $1 limit 1`,
+        [`prueba-${ETIQUETA}-%@relevo.test`],
+      );
+      await pool.query(
+        `insert into mantenimiento (equipo_id, registrado_por, fecha, descripcion)
+         values ($1, $2, current_date, 'Limpieza')`,
+        [conMantenimiento, admin.rows[0].id],
+      );
+
+      const leer = async (id: number) =>
+        (await pedir('GET', `/api/equipos/${id}`, cookies.encargado)).cuerpo?.equipo;
+      assert.deepEqual(
+        [(await leer(sinHistorial))?.prestamos, (await leer(sinHistorial))?.tieneHistorial],
+        [0, false],
+      );
+      assert.deepEqual(
+        [(await leer(conPrestamos))?.prestamos, (await leer(conPrestamos))?.tieneHistorial],
+        [2, true],
+      );
+      // Un mantenimiento también es historial, aunque nunca se haya prestado.
+      assert.deepEqual(
+        [(await leer(conMantenimiento))?.prestamos, (await leer(conMantenimiento))?.tieneHistorial],
+        [0, true],
+      );
+
+      // La lista trae los mismos datos.
+      const lista = await pedir('GET', '/api/equipos', cookies.administrador);
+      assert.equal(lista.cuerpo?.equipos?.find((e) => e.id === conPrestamos)?.prestamos, 2);
+    });
+
+    test('la lista filtra por tipo y por estado, y rechaza filtros inválidos', async () => {
+      const laptop = await crear({ tipo: 'laptop' });
+      const monitor = await crear({ tipo: 'monitor' });
+
+      const porTipo = await pedir('GET', '/api/equipos?tipo=monitor', cookies.administrador);
+      assert.ok(porTipo.cuerpo?.equipos?.some((e) => e.id === monitor));
+      assert.ok(!porTipo.cuerpo?.equipos?.some((e) => e.id === laptop));
+
+      const porEstado = await pedir('GET', '/api/equipos?estado=de_baja', cookies.administrador);
+      assert.ok(porEstado.cuerpo?.equipos?.every((e) => e.estado === 'de_baja'));
+
+      assert.equal(
+        (await pedir('GET', '/api/equipos?estado=roto', cookies.administrador)).estado,
+        400,
+      );
+    });
+
+    test('un equipo que no existe, o un id que no es número, da 404', async () => {
+      for (const id of ['999999999', '0', 'abc', '99999999999999']) {
+        assert.equal(
+          (await pedir('GET', `/api/equipos/${id}`, cookies.administrador)).estado,
+          404,
+          id,
+        );
+      }
+    });
+  });
+
+  describe('crear', () => {
+    test('crea con todos los datos y devuelve las fechas como texto AAAA-MM-DD', async () => {
+      const serie = serieNueva();
+      const r = await pedir('POST', '/api/equipos', cookies.administrador, {
+        tipo: 'laptop',
+        numero: 9001,
+        numeroSerie: serie,
+        frecuenciaMantenimientoMeses: 6,
+        ultimoMantenimiento: '2026-01-15',
+        proximoMantenimiento: '2026-07-15',
+      });
+      assert.equal(r.estado, 201);
+      assert.deepEqual(
+        { ...r.cuerpo?.equipo, id: 0 },
+        {
+          id: 0,
+          tipo: 'laptop',
+          numero: 9001,
+          numeroSerie: serie,
+          estado: 'disponible',
+          ultimoMantenimiento: '2026-01-15',
+          proximoMantenimiento: '2026-07-15',
+          frecuenciaMantenimientoMeses: 6,
+          dadoDeBajaEn: null,
+          prestamos: 0,
+          tieneHistorial: false,
+        },
+      );
+    });
+
+    test('sin número asigna el siguiente libre de su tipo', async () => {
+      await crear({ tipo: 'cable', numero: 9100 });
+      const r = await pedir('POST', '/api/equipos', cookies.administrador, {
+        tipo: 'cable',
+        numeroSerie: serieNueva(),
+      });
+      assert.equal(r.estado, 201);
+      assert.ok((r.cuerpo?.equipo?.numero as number) > 9100);
+    });
+
+    test('el mismo número en el mismo tipo da 409; en otro tipo se permite', async () => {
+      await crear({ tipo: 'laptop', numero: 9200 });
+      const repetido = await pedir('POST', '/api/equipos', cookies.administrador, {
+        tipo: 'laptop',
+        numero: 9200,
+        numeroSerie: serieNueva(),
+      });
+      assert.equal(repetido.estado, 409);
+
+      const otroTipo = await pedir('POST', '/api/equipos', cookies.administrador, {
+        tipo: 'monitor',
+        numero: 9200,
+        numeroSerie: serieNueva(),
+      });
+      assert.equal(otroTipo.estado, 201);
+    });
+
+    test('un número de serie repetido da 409', async () => {
+      const serie = serieNueva();
+      await crear({ numeroSerie: serie });
+      const r = await pedir('POST', '/api/equipos', cookies.administrador, {
+        tipo: 'monitor',
+        numeroSerie: serie,
+      });
+      assert.equal(r.estado, 409);
+    });
+
+    test('datos inválidos dan 400', async () => {
+      const casos: Record<string, unknown> = {
+        'sin tipo': { numero: 9300 },
+        'tipo que no existe': { tipo: 'impresora' },
+        'tipo de otro tipo de dato': { tipo: 5 },
+        'número cero': { tipo: 'laptop', numero: 0 },
+        'número con decimales': { tipo: 'laptop', numero: 1.5 },
+        'número como texto': { tipo: 'laptop', numero: '12' },
+        'serie vacía': { tipo: 'laptop', numeroSerie: '   ' },
+        'serie demasiado larga': { tipo: 'laptop', numeroSerie: 'x'.repeat(51) },
+        'frecuencia cero': { tipo: 'laptop', frecuenciaMantenimientoMeses: 0 },
+        'fecha con formato malo': { tipo: 'laptop', ultimoMantenimiento: '15/01/2026' },
+        'fecha que no existe': { tipo: 'laptop', ultimoMantenimiento: '2026-02-30' },
+        'próximo antes del último': {
+          tipo: 'laptop',
+          ultimoMantenimiento: '2026-05-01',
+          proximoMantenimiento: '2026-04-01',
+        },
+      };
+      for (const [nombre, datos] of Object.entries(casos)) {
+        const r = await pedir('POST', '/api/equipos', cookies.administrador, datos);
+        assert.equal(r.estado, 400, nombre);
+      }
+    });
+
+    test('un cuerpo que no es un objeto da 400', async () => {
+      assert.equal(
+        (await pedir('POST', '/api/equipos', cookies.administrador, [1, 2])).estado,
+        400,
+      );
+      assert.equal((await pedir('POST', '/api/equipos', cookies.administrador, null)).estado, 400);
+    });
+
+    test('el estado no se puede fijar desde fuera: nace disponible', async () => {
+      const id = await crear({ estado: 'de_baja' });
+      const r = await pedir('GET', `/api/equipos/${id}`, cookies.administrador);
+      assert.equal(r.cuerpo?.equipo?.estado, 'disponible');
+    });
+  });
+
+  describe('editar', () => {
+    test('cambia solo los campos enviados y puede vaciar los opcionales con null', async () => {
+      const serie = serieNueva();
+      const id = await crear({ numeroSerie: serie, frecuenciaMantenimientoMeses: 12 });
+
+      const r = await pedir('PATCH', `/api/equipos/${id}`, cookies.administrador, {
+        frecuenciaMantenimientoMeses: null,
+        proximoMantenimiento: '2027-01-01',
+      });
+      assert.equal(r.estado, 200);
+      assert.equal(r.cuerpo?.equipo?.frecuenciaMantenimientoMeses, null);
+      assert.equal(r.cuerpo?.equipo?.proximoMantenimiento, '2027-01-01');
+      assert.equal(r.cuerpo?.equipo?.numeroSerie, serie, 'lo que no se envió no cambia');
+    });
+
+    test('mover un equipo a un número ocupado da 409', async () => {
+      await crear({ numero: 9400 });
+      const id = await crear({ numero: 9401 });
+      const r = await pedir('PATCH', `/api/equipos/${id}`, cookies.administrador, { numero: 9400 });
+      assert.equal(r.estado, 409);
+    });
+
+    test('un cambio que deja las fechas incoherentes con las guardadas da 400', async () => {
+      const id = await crear({
+        ultimoMantenimiento: '2026-06-01',
+        proximoMantenimiento: '2026-12-01',
+      });
+      const r = await pedir('PATCH', `/api/equipos/${id}`, cookies.administrador, {
+        proximoMantenimiento: '2026-05-01',
+      });
+      assert.equal(r.estado, 400);
+    });
+
+    test('sin nada que cambiar da 400; un equipo inexistente, 404', async () => {
+      const id = await crear();
+      assert.equal(
+        (await pedir('PATCH', `/api/equipos/${id}`, cookies.administrador, {})).estado,
+        400,
+      );
+      assert.equal(
+        (await pedir('PATCH', '/api/equipos/999999999', cookies.administrador, { numero: 1 }))
+          .estado,
+        404,
+      );
+    });
+
+    test('un equipo de baja ya no se puede editar: 409', async () => {
+      const id = await crear();
+      await pedir('POST', `/api/equipos/${id}/baja`, cookies.administrador, {
+        motivo: 'Pantalla rota',
+      });
+      const r = await pedir('PATCH', `/api/equipos/${id}`, cookies.administrador, { numero: 9500 });
+      assert.equal(r.estado, 409);
+    });
+  });
+
+  describe('eliminar', () => {
+    test('un equipo sin historial se elimina (204) y queda anotado en la auditoría', async () => {
+      const id = await crear({ numero: 9600 });
+      const r = await pedir('DELETE', `/api/equipos/${id}`, cookies.administrador);
+      assert.equal(r.estado, 204);
+      assert.equal((await pedir('GET', `/api/equipos/${id}`, cookies.administrador)).estado, 404);
+
+      const { rows } = await pool.query(
+        `select usuario_id, datos from auditoria where accion = 'eliminar_equipo' and registro_id = $1`,
+        [id],
+      );
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].datos.numero, 9600);
+    });
+
+    test('un equipo con historial NO se elimina: 409, sigue existiendo y no se anota nada', async () => {
+      const id = await crear();
+      await prestar(id, false);
+      const r = await pedir('DELETE', `/api/equipos/${id}`, cookies.administrador);
+      assert.equal(r.estado, 409);
+
+      assert.equal((await pedir('GET', `/api/equipos/${id}`, cookies.administrador)).estado, 200);
+      const { rows } = await pool.query(
+        `select 1 from auditoria where accion = 'eliminar_equipo' and registro_id = $1`,
+        [id],
+      );
+      assert.equal(rows.length, 0);
+    });
+
+    test('un equipo inexistente da 404', async () => {
+      assert.equal(
+        (await pedir('DELETE', '/api/equipos/999999999', cookies.administrador)).estado,
+        404,
+      );
+    });
+  });
+
+  describe('dar de baja', () => {
+    test('con motivo: queda de baja, con fecha, y la auditoría guarda quién y por qué', async () => {
+      const id = await crear();
+      await prestar(id, false);
+      const r = await pedir('POST', `/api/equipos/${id}/baja`, cookies.administrador, {
+        motivo: '  Pantalla rota sin reparación  ',
+      });
+      assert.equal(r.estado, 200);
+      assert.equal(r.cuerpo?.equipo?.estado, 'de_baja');
+      assert.ok(r.cuerpo?.equipo?.dadoDeBajaEn);
+
+      const { rows } = await pool.query(
+        `select a.motivo, u.email from auditoria a join usuario u on u.id = a.usuario_id
+          where a.accion = 'baja_equipo' and a.registro_id = $1`,
+        [id],
+      );
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].motivo, 'Pantalla rota sin reparación');
+      assert.match(rows[0].email, /^prueba-equipos-/);
+
+      // El historial se conserva: el equipo y su préstamo siguen en la base.
+      const historial = await pool.query(`select 1 from prestamo where equipo_id = $1`, [id]);
+      assert.equal(historial.rows.length, 1);
+    });
+
+    test('sin motivo, o con motivo vacío, da 400 y el equipo no cambia', async () => {
+      const id = await crear();
+      for (const cuerpo of [{}, { motivo: '' }, { motivo: '   ' }, { motivo: 7 }]) {
+        const r = await pedir('POST', `/api/equipos/${id}/baja`, cookies.administrador, cuerpo);
+        assert.equal(r.estado, 400, JSON.stringify(cuerpo));
+      }
+      const { rows } = await pool.query(`select estado from equipo where id = $1`, [id]);
+      assert.equal(rows[0].estado, 'disponible');
+    });
+
+    test('un equipo ya de baja da 409 y no duplica la auditoría', async () => {
+      const id = await crear();
+      await pedir('POST', `/api/equipos/${id}/baja`, cookies.administrador, { motivo: 'Obsoleto' });
+      const otra = await pedir('POST', `/api/equipos/${id}/baja`, cookies.administrador, {
+        motivo: 'Obsoleto',
+      });
+      assert.equal(otra.estado, 409);
+      const { rows } = await pool.query(
+        `select 1 from auditoria where accion = 'baja_equipo' and registro_id = $1`,
+        [id],
+      );
+      assert.equal(rows.length, 1);
+    });
+
+    test('un equipo prestado no se da de baja (409): primero se devuelve', async () => {
+      const id = await crear();
+      await prestar(id, true);
+      const r = await pedir('POST', `/api/equipos/${id}/baja`, cookies.administrador, {
+        motivo: 'Se perdió',
+      });
+      assert.equal(r.estado, 409);
+      const { rows } = await pool.query(`select estado from equipo where id = $1`, [id]);
+      assert.equal(rows[0].estado, 'prestado');
+    });
+
+    test('un equipo inexistente da 404', async () => {
+      const r = await pedir('POST', '/api/equipos/999999999/baja', cookies.administrador, {
+        motivo: 'x',
+      });
+      assert.equal(r.estado, 404);
+    });
+  });
+});

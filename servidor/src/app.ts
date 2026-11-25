@@ -7,6 +7,7 @@ import type { LimiteLogin } from './auth/rutas.ts';
 import { crearRutasUsuarios } from './auth/rutasUsuarios.ts';
 import { conErroresDeBd } from './bd.ts';
 import type { ConsultaBd } from './bd.ts';
+import { crearRutasEquipos } from './equipos/rutas.ts';
 import { manejarErrores, mensajeDe } from './errores.ts';
 
 // Por defecto: 10 intentos fallidos de inicio de sesión cada 15 minutos por dirección.
@@ -43,6 +44,7 @@ export function crearApp({
   app.use('/api/auth', crearRutasAuth({ bd, limiteLogin }));
 
   app.use('/api/usuarios', crearRutasUsuarios({ bd }));
+  app.use('/api/equipos', crearRutasEquipos({ bd }));
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Ruta no encontrada' });
