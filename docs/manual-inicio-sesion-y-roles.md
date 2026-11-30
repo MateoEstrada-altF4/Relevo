@@ -257,7 +257,7 @@ La cookie queda vencida (año 1970) y el navegador la borra. **12. `GET /yo` des
 npm test
 ```
 
-121 pruebas del servidor (7 que ya existían, 73 del login y el registro y 41 del inventario de equipos, sección 13). Cada archivo y lo que protege:
+130 pruebas del servidor (7 que ya existían, 73 del login y el registro y 50 del inventario de equipos, sección 13) y 9 del cliente (sección 13). Cada archivo del servidor y lo que protege:
 
 | Archivo | Qué comprueba |
 |---------|---------------|
@@ -273,7 +273,8 @@ npm test
 | `salud.test.ts` | `/api/salud` responde solo `servidor` y `bd`, y 503 si la base cae |
 | `semilla.test.ts` | Tres cuentas, repetible, cada una con su propia contraseña, se niega a repetirlas |
 | `equipos/equipos.test.ts` | Inventario de equipos por HTTP: permisos, crear, editar, eliminar, dar de baja y auditoría (sección 13) |
-| `equipos/validacion.test.ts` | `validarEquipoNuevo`, `validarCambiosEquipo` y `validarMotivoBaja` con valores sueltos, sin servidor (sección 13) |
+| `equipos/validacion.test.ts` | `validarEquipoNuevo`, `validarCambiosEquipo`, `validarMotivoBaja`, `validarFiltros` y `leerIdEquipo` con valores sueltos, sin servidor (sección 13) |
+| `equipos/datos.test.ts` | El reintento del número automático, con una base falsa que siempre choca (sección 13) |
 
 **Las pruebas no dejan datos:** cada archivo crea cuentas con una etiqueta propia y las borra al terminar (hay una comprobación de que no quedan filas `prueba-%`). Las rutas que prueban `exigirRol` viven solo en las pruebas, en una mini aplicación; el servidor real no tiene rutas de demostración.
 
@@ -369,7 +370,12 @@ Issue #7. Todas las rutas pasan por `autenticar` (401), `exigirPasswordVigente` 
 | `POST /api/equipos/:id/baja` | Administrador | 200 · 400 (sin motivo) · 404 · 409 |
 
 ### Crear y editar
-Un equipo se identifica por su **tipo y su número** (la «laptop 12»). Al crear, si no se manda `numero`, el servidor asigna el siguiente libre de ese tipo. Los campos opcionales son `numeroSerie`, `frecuenciaMantenimientoMeses`, `ultimoMantenimiento` y `proximoMantenimiento`; al editar, mandar `null` los vacía.
+Un equipo se identifica por su **tipo y su número** (la «laptop 12»). Al crear, si no se manda `numero`, el servidor asigna el mayor de ese tipo + 1. Los campos opcionales son `numeroSerie`, `frecuenciaMantenimientoMeses`, `ultimoMantenimiento` y `proximoMantenimiento`; al editar, mandar `null` los vacía.
+
+**El número automático, dos decisiones** (explicadas también sobre `crearEquipo`):
+
+- **El número de un equipo eliminado sí puede volver a usarse.** Solo se elimina un equipo sin historial, o sea uno creado por error, así que no hay registros que confundir. Un equipo dado de baja conserva su fila y su número para siempre. En la auditoría, cada equipo eliminado se distingue por `registro_id`, su id, que la base nunca reutiliza.
+- **Dos altas a la vez:** si dos administradores crean un equipo del mismo tipo sin número, los dos calculan el mismo y el índice único rechaza al segundo. Como ese número no lo eligió la persona, el servidor reintenta una vez. Si el número lo escribió la persona, el choque es real y se responde 409.
 
 - El **estado nunca se fija desde fuera**: un equipo nace `disponible`. Lo cambiarán los préstamos, el mantenimiento y la baja.
 - Un número repetido dentro del tipo, o un número de serie repetido, responde **409**. Lo garantizan los índices únicos de la base, aunque dos peticiones lleguen a la vez.
@@ -386,12 +392,17 @@ La regla del proyecto: **sin historial se elimina; con historial se da de baja**
 Sigue el boceto del proyecto (carpeta *Relevo-mockups*): barra lateral con el logo, la navegación y la cuenta, las tipografías Archivo, Instrument Sans e IBM Plex Mono, y un color de acento por rol (administrador teal, encargado índigo). Hoy la barra tiene una sola sección; Préstamos, Avisos, Cuentas y las demás se agregan cuando existan sus pantallas. El usuario conserva la pantalla de antes, porque no consulta el inventario.
 
 - **Administrador, Equipos:** tabla con búsqueda, estado, próximo mantenimiento y número de préstamos. En cada fila se ofrece **solo la acción que cabe**: *Eliminar* si no tiene historial, *Dar de baja* si lo tiene, y ninguna si está prestado (primero se devuelve) o ya de baja. Para eso cada equipo trae del servidor su número de **préstamos** y si **tieneHistorial** (préstamos o mantenimientos). Es solo comodidad de la pantalla: el servidor aplica la misma regla. *Nuevo equipo* y *Editar* abren una página con una **vista previa de la tarjeta**; *Dar de baja* y *Eliminar* abren una ventana emergente con el motivo obligatorio o la confirmación.
-- **Encargado, Inventario:** solo lectura. Una tarjeta por equipo, filtros por tipo con su cantidad y búsqueda.
+- **Encargado, Inventario:** solo lectura. Una tarjeta por equipo, filtros por tipo con su cantidad («Laptop · 5», sin plural: los tipos vienen de la base y una regla de plurales fallaría con los nuevos) y búsqueda.
+- **Cómo está organizado:** qué pantalla se ve lo decide `pantallaPara(sesion)` (`pantalla.ts`), qué acción ofrece cada fila lo decide `accionDe(equipo)` (`acciones.ts`), y todas las llamadas al servidor pasan por `pedir()` (`api.ts`). Las piezas reutilizables viven en `components/`.
 - **Fuera de este issue:** la columna *Con* (quién tiene el equipo) depende de crear préstamos, y la ficha del equipo del mantenimiento.
 
 El estado se muestra con texto y un símbolo además del color, y las ventanas usan el `<dialog>` del navegador, que deja el foco dentro y se cierra con Escape.
 
 ### Pruebas
-`servidor/pruebas/equipos/equipos.test.ts` (28 pruebas): permisos de cada rol en cada ruta (incluido el administrador con contraseña temporal), crear con datos válidos e inválidos, duplicados, editar, eliminar con y sin historial, baja con motivo, repetida y de un equipo prestado, el contador de préstamos y de historial, y que la auditoría guarde lo esperado.
+`servidor/pruebas/equipos/equipos.test.ts` (31 pruebas): permisos de cada rol en cada ruta (incluido el administrador con contraseña temporal), crear con datos válidos e inválidos, duplicados, dos altas a la vez sin número, editar (también a un tipo que no existe), eliminar con y sin historial, que el número de un equipo eliminado vuelve a usarse, baja con motivo, repetida y de un equipo prestado, el contador de préstamos y de historial, y que la auditoría guarde lo esperado.
 
-`servidor/pruebas/equipos/validacion.test.ts` (13 pruebas): la validación de los cuerpos, escrita con zod igual que la de cuentas, con valores sueltos: tipo obligatorio, número entero, serie y frecuencia que aceptan `null`, fechas que existen de verdad (el 2026-02-30 no), el orden de las fechas, una edición sin cambios y el motivo de la baja. La función `leer` y el tipo `Lectura`, que usan las dos validaciones, viven en `servidor/src/validacion.ts`.
+`servidor/pruebas/equipos/datos.test.ts` (2 pruebas): el reintento del número automático con una base falsa, para que el choque ocurra siempre y no solo cuando dos peticiones coinciden por casualidad; y que un número escrito por la persona no se reintenta.
+
+`servidor/pruebas/equipos/validacion.test.ts` (17 pruebas): la validación, escrita con zod igual que la de cuentas, con valores sueltos: tipo obligatorio, número entero, serie y frecuencia que aceptan `null`, fechas que existen de verdad (`z.iso.date()`: el 2026-02-30 no), el orden de las fechas, una edición sin cambios, el motivo de la baja, los filtros de la lista y el id de la URL. Los tipos de los datos validados salen de los esquemas (`z.infer`); los estados y los límites de las columnas están en `servidor/src/equipos/modelo.ts`; la función `leer`, el tipo `Lectura` y `MAX_ENTERO_BD` viven en `servidor/src/validacion.ts`.
+
+`cliente/pruebas/` (9 pruebas, con `node --test`, sin navegador): `pantallaPara` para cada sesión y rol, `accionDe` para cada estado, `etiquetaDeTipo` y `resumen`.

@@ -157,7 +157,7 @@ En desarrollo, el cliente reenvía las llamadas a `/api` hacia el servidor, así
 | Comando | Qué hace |
 |---------|----------|
 | `npm run dev` | Arranca cliente y servidor con recarga automática |
-| `npm test` | Corre las pruebas del servidor |
+| `npm test` | Corre las pruebas del servidor y del cliente |
 | `npm run bd:pruebas` | Corre las pruebas del esquema de la base |
 | `npm run bd:semilla` | Crea (o restablece) una cuenta de desarrollo por rol |
 | `npm run build` | Genera el cliente para producción en `cliente/dist` |
