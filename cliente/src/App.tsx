@@ -3,8 +3,12 @@ import type { ReactNode } from 'react';
 import BarraDeSesion from './components/BarraDeSesion.tsx';
 import CambiarPassword from './CambiarPassword.tsx';
 import { Centrado } from './components/formulario.tsx';
-import Login from './Login.tsx';
 import PanelEstado from './components/PanelEstado.tsx';
+import Equipos from './Equipos.tsx';
+import Inventario from './Inventario.tsx';
+import Login from './Login.tsx';
+import Shell from './components/Shell.tsx';
+import { pantallaPara } from './pantalla.ts';
 import { useSesion } from './useSesion.ts';
 import type { Rol, Sesion } from './useSesion.ts';
 
@@ -14,8 +18,9 @@ function temaDe(sesion: Sesion): 'neutro' | Rol {
   return sesion.estado === 'activa' ? sesion.usuario.rol : 'neutro';
 }
 
-// Qué pantalla se ve depende de la sesión: sin sesión, el login; con contraseña temporal,
-// el cambio obligatorio; con sesión normal, el estado del servidor y la base.
+// Qué pantalla se ve lo decide pantallaPara (pantalla.ts); aquí solo se dibuja cada una.
+// Equipos e inventario van en la estructura con barra lateral del boceto; las demás, bajo
+// la cabecera de Relevo.
 export default function App() {
   const { sesion, iniciarSesion, cerrarSesion, cambiarPassword } = useSesion();
 
@@ -25,34 +30,56 @@ export default function App() {
     document.documentElement.dataset.tema = tema;
   }, [tema]);
 
+  const actual = pantallaPara(sesion);
   let pantalla: ReactNode;
-  switch (sesion.estado) {
+  switch (actual.nombre) {
+    case 'equipos':
+      return (
+        <Shell usuario={actual.usuario} seccion="Equipos" cerrarSesion={cerrarSesion}>
+          <Equipos />
+        </Shell>
+      );
+    case 'inventario':
+      return (
+        <Shell usuario={actual.usuario} seccion="Inventario" cerrarSesion={cerrarSesion}>
+          <Inventario />
+        </Shell>
+      );
     case 'cargando':
       pantalla = <p className="mt-8 text-tema-700">Comprobando la sesión…</p>;
       break;
-    case 'sin-sesion':
+    case 'login':
       pantalla = (
         <Centrado>
           <Login alEnviar={iniciarSesion} />
         </Centrado>
       );
       break;
-    case 'activa':
-      pantalla = sesion.debeCambiarPassword ? (
+    case 'cambiar-password':
+      pantalla = (
         <Centrado>
           <CambiarPassword
-            nombre={sesion.usuario.nombre}
+            nombre={actual.usuario.nombre}
             alEnviar={cambiarPassword}
             cerrarSesion={cerrarSesion}
           />
         </Centrado>
-      ) : (
+      );
+      break;
+    case 'estado':
+      pantalla = (
         <>
-          <BarraDeSesion usuario={sesion.usuario} cerrarSesion={cerrarSesion} />
+          <BarraDeSesion usuario={actual.usuario} cerrarSesion={cerrarSesion} />
           <PanelEstado />
         </>
       );
       break;
+    default: {
+      // Si se agrega una pantalla a Pantalla y se olvida dibujarla aquí, "actual" ya no es
+      // never y TypeScript marca el error al compilar, en vez de mostrar una página vacía.
+      const sinDibujar: never = actual;
+      throw new Error(`Pantalla sin dibujar: ${JSON.stringify(sinDibujar)}`);
+    }
   }
 
   return (

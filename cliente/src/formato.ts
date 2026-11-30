@@ -1,0 +1,55 @@
+import type { Equipo, EstadoEquipo } from './useEquipos.ts';
+
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+// "2026-11-15" → "15 nov 2026" (o "15 nov" sin el año). Se corta el texto en vez de crear un
+// Date: así la zona horaria del navegador no puede correr la fecha un día.
+export function fechaCorta(fecha: string | null, conAnio = true): string {
+  if (!fecha) return '—';
+  const [anio, mes, dia] = fecha.split('-');
+  const texto = `${Number(dia)} ${MESES[Number(mes) - 1]}`;
+  return conAnio ? `${texto} ${anio}` : texto;
+}
+
+// El número de inventario se muestra con dos cifras, como la etiqueta del equipo: 7 → "07".
+export function dosCifras(numero: number | null): string {
+  return numero === null ? '00' : String(numero).padStart(2, '0');
+}
+
+export function mayusculaInicial(texto: string): string {
+  return texto ? `${texto[0].toUpperCase()}${texto.slice(1)}` : texto;
+}
+
+export function nombreDe(equipo: { tipo: string; numero: number }): string {
+  return `${mayusculaInicial(equipo.tipo)} ${dosCifras(equipo.numero)}`;
+}
+
+// Filtro por tipo con su cantidad: "Laptop · 5". Sin plural a propósito: los tipos vienen de la
+// base, y una regla que adivina el plural en español fallaría con los que se agreguen
+// (un "router" no es un "routeres").
+export function etiquetaDeTipo(tipo: string, cantidad: number): string {
+  return `${mayusculaInicial(tipo)} · ${cantidad}`;
+}
+
+// "12 equipos: 5 disponibles, 6 prestados y 1 de baja." (solo los estados que existen).
+export function resumen(equipos: Pick<Equipo, 'estado'>[]): string {
+  const cuenta = (estado: EstadoEquipo) => equipos.filter((e) => e.estado === estado).length;
+  const partes = [
+    [cuenta('disponible'), (n: number) => `${n} ${n === 1 ? 'disponible' : 'disponibles'}`],
+    [cuenta('prestado'), (n: number) => `${n} ${n === 1 ? 'prestado' : 'prestados'}`],
+    [cuenta('en_mantenimiento'), (n: number) => `${n} en mantenimiento`],
+    [cuenta('de_baja'), (n: number) => `${n} de baja`],
+  ] as const;
+  const textos = partes.filter(([n]) => n > 0).map(([n, texto]) => texto(n));
+  const total = `${equipos.length} ${equipos.length === 1 ? 'equipo' : 'equipos'}`;
+  if (textos.length === 0) return `${total}.`;
+  const ultimo = textos.pop() as string;
+  return `${total}: ${textos.length > 0 ? `${textos.join(', ')} y ` : ''}${ultimo}.`;
+}
+
+export const NOMBRE_ESTADO: Record<EstadoEquipo, string> = {
+  disponible: 'Disponible',
+  prestado: 'Prestado',
+  en_mantenimiento: 'En mantenimiento',
+  de_baja: 'De baja',
+};

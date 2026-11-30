@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
+import { pedir } from './api.ts';
 
 export type Rol = 'encargado' | 'administrador' | 'usuario';
+
+export const NOMBRE_ROL: Record<Rol, string> = {
+  encargado: 'Encargado',
+  administrador: 'Administrador',
+  usuario: 'Usuario',
+};
 
 export interface UsuarioSesion {
   id: number;
@@ -22,25 +29,12 @@ export type Sesion =
 // quien decide de verdad es el servidor.
 export const LARGO_PASSWORD = { min: 10, max: 128 } as const;
 
-// Traduce la respuesta de error del servidor a un mensaje para la persona.
-async function mensajeDeError(respuesta: Response): Promise<string> {
-  if (respuesta.status === 503) return 'El servidor no está disponible';
-  try {
-    const cuerpo = (await respuesta.json()) as { error?: string };
-    if (cuerpo.error) return cuerpo.error;
-  } catch {
-    // El cuerpo no era JSON: se usa el mensaje genérico de abajo.
-  }
-  return 'No se pudo completar la operación';
-}
-
-const SIN_RESPUESTA = 'Sin respuesta del servidor';
 const NO_SE_CERRO_LA_SESION = 'No se pudo cerrar la sesión. Inténtalo de nuevo';
 
 // Lee la sesión actual: 200 con la cuenta, o null si no hay sesión (o el servidor no responde).
 async function consultarSesion(signal?: AbortSignal): Promise<RespuestaSesion | null> {
-  const respuesta = await fetch('/api/auth/yo', { signal });
-  return respuesta.ok ? ((await respuesta.json()) as RespuestaSesion) : null;
+  const respuesta = await pedir<RespuestaSesion>('/api/auth/yo', { signal });
+  return respuesta.ok ? respuesta.datos : null;
 }
 
 // Maneja la sesión del navegador. La cookie la pone y la lee el servidor: el cliente nunca
@@ -57,12 +51,8 @@ export function useSesion() {
     const control = new AbortController();
 
     async function comprobar() {
-      try {
-        const datos = await consultarSesion(control.signal);
-        if (!control.signal.aborted) aplicar(datos);
-      } catch {
-        if (!control.signal.aborted) aplicar(null);
-      }
+      const datos = await consultarSesion(control.signal);
+      if (!control.signal.aborted) aplicar(datos);
     }
 
     void comprobar();
@@ -72,18 +62,13 @@ export function useSesion() {
   // Devuelve null si salió bien, o el mensaje de error para mostrarlo.
   const iniciarSesion = useCallback(
     async (email: string, password: string): Promise<string | null> => {
-      try {
-        const respuesta = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ email, password }),
-        });
-        if (!respuesta.ok) return await mensajeDeError(respuesta);
-        aplicar((await respuesta.json()) as RespuestaSesion);
-        return null;
-      } catch {
-        return SIN_RESPUESTA;
-      }
+      const respuesta = await pedir<RespuestaSesion>('/api/auth/login', {
+        metodo: 'POST',
+        cuerpo: { email, password },
+      });
+      if (!respuesta.ok) return respuesta.error;
+      aplicar(respuesta.datos);
+      return null;
     },
     [aplicar],
   );
@@ -93,32 +78,23 @@ export function useSesion() {
   // SE QUEDA abierta en pantalla y se avisa. Cerrarla en pantalla mientras la cookie sigue
   // vigente sería engañoso: la persona creería que salió y su sesión seguiría viva.
   const cerrarSesion = useCallback(async (): Promise<string | null> => {
-    try {
-      const respuesta = await fetch('/api/auth/logout', { method: 'POST' });
-      if (!respuesta.ok) return NO_SE_CERRO_LA_SESION;
-      aplicar(null);
-      return null;
-    } catch {
-      return NO_SE_CERRO_LA_SESION;
-    }
+    const respuesta = await pedir('/api/auth/logout', { metodo: 'POST' });
+    if (!respuesta.ok) return NO_SE_CERRO_LA_SESION;
+    aplicar(null);
+    return null;
   }, [aplicar]);
 
   // El servidor entrega una cookie nueva al cambiar la contraseña, así que después se vuelve
   // a leer la sesión para que la pantalla refleje que la contraseña ya no es temporal.
   const cambiarPassword = useCallback(
     async (passwordActual: string, passwordNueva: string): Promise<string | null> => {
-      try {
-        const respuesta = await fetch('/api/auth/cambiar-password', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ passwordActual, passwordNueva }),
-        });
-        if (!respuesta.ok) return await mensajeDeError(respuesta);
-        aplicar(await consultarSesion());
-        return null;
-      } catch {
-        return SIN_RESPUESTA;
-      }
+      const respuesta = await pedir('/api/auth/cambiar-password', {
+        metodo: 'POST',
+        cuerpo: { passwordActual, passwordNueva },
+      });
+      if (!respuesta.ok) return respuesta.error;
+      aplicar(await consultarSesion());
+      return null;
     },
     [aplicar],
   );
