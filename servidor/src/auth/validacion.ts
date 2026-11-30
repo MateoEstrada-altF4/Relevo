@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { leer } from '../validacion.ts';
+import type { Lectura } from '../validacion.ts';
 import { LARGO_PASSWORD } from './contrasenas.ts';
 import { ROLES } from './usuarios.ts';
 import type { Rol } from './usuarios.ts';
@@ -17,18 +19,6 @@ export interface DatosUsuarioNuevo {
   email: string;
   rol: Rol;
   passwordTemporal: string;
-}
-
-export type Lectura<T> = { datos: T } | { error: string };
-
-// Revisa un cuerpo con un esquema, sin tocar la base ni Express, así que se prueba con valores
-// sueltos. Devuelve los datos ya limpios o el mensaje de lo primero que está mal. Un cuerpo que
-// no es un objeto (texto, null, lista) se trata como uno vacío: falla en el primer campo.
-function leer<T>(esquema: z.ZodType<T>, cuerpo: unknown): Lectura<T> {
-  const objeto = typeof cuerpo === 'object' && cuerpo !== null && !Array.isArray(cuerpo);
-  const resultado = esquema.safeParse(objeto ? cuerpo : {});
-  if (resultado.success) return { datos: resultado.data };
-  return { error: resultado.error.issues[0]?.message ?? 'Datos inválidos' };
 }
 
 // Crear cuenta (la hace el administrador). El nombre se limpia de espacios y el correo se

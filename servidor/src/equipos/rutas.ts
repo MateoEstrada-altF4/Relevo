@@ -13,7 +13,7 @@ import {
   listarTipos,
 } from './datos.ts';
 import type { EstadoEquipo } from './datos.ts';
-import { leerCambios, leerEquipoNuevo, leerMotivo } from './validacion.ts';
+import { validarCambiosEquipo, validarEquipoNuevo, validarMotivoBaja } from './validacion.ts';
 
 const MAX_ID = 2_147_483_647;
 
@@ -79,7 +79,7 @@ export function crearRutasEquipos({ bd }: { bd: ConsultaBd }): Router {
   });
 
   router.post('/', cambio, async (req, res) => {
-    const lectura = leerEquipoNuevo(req.body);
+    const lectura = validarEquipoNuevo(req.body);
     if ('error' in lectura) {
       res.status(400).json({ error: lectura.error });
       return;
@@ -98,7 +98,7 @@ export function crearRutasEquipos({ bd }: { bd: ConsultaBd }): Router {
       res.status(404).json(NO_EXISTE);
       return;
     }
-    const lectura = leerCambios(req.body);
+    const lectura = validarCambiosEquipo(req.body);
     if ('error' in lectura) {
       res.status(400).json({ error: lectura.error });
       return;
@@ -138,14 +138,12 @@ export function crearRutasEquipos({ bd }: { bd: ConsultaBd }): Router {
       res.status(404).json(NO_EXISTE);
       return;
     }
-    const motivo = leerMotivo(req.body);
-    if (motivo === null) {
-      res
-        .status(400)
-        .json({ error: 'El motivo de la baja es obligatorio (máximo 500 caracteres)' });
+    const motivo = validarMotivoBaja(req.body);
+    if ('error' in motivo) {
+      res.status(400).json({ error: motivo.error });
       return;
     }
-    const resultado = await darDeBajaEquipo(bd, id, usuarioActual(res).id, motivo);
+    const resultado = await darDeBajaEquipo(bd, id, usuarioActual(res).id, motivo.datos);
     if ('equipo' in resultado) {
       res.json({ equipo: resultado.equipo });
     } else if (resultado.problema === 'no-existe') {
