@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, test } from 'node:test';
-import { pedir, RESPUESTA_INESPERADA, SIN_RESPUESTA } from '../src/api.ts';
+import { alVencerLaSesion, pedir, RESPUESTA_INESPERADA, SIN_RESPUESTA } from '../src/api.ts';
 
 // pedir() con un fetch falso: se reemplaza globalThis.fetch por una función que devuelve la
 // respuesta que cada prueba necesita, y se restaura al terminar.
@@ -51,5 +51,41 @@ describe('pedir', () => {
       throw new TypeError('Failed to fetch');
     };
     assert.deepEqual(await pedir('/api/equipos'), { ok: false, error: SIN_RESPUESTA });
+  });
+});
+
+describe('sesión vencida', () => {
+  const SIN_SESION = '{"error":"Inicia sesión para continuar","codigo":"SIN_SESION"}';
+
+  test('un 401 con el código SIN_SESION avisa, y pedir sigue devolviendo el error', async () => {
+    let avisos = 0;
+    const dejar = alVencerLaSesion(() => avisos++);
+    responder(SIN_SESION, 401);
+    assert.deepEqual(await pedir('/api/equipos'), {
+      ok: false,
+      error: 'Inicia sesión para continuar',
+    });
+    assert.equal(avisos, 1);
+    dejar();
+  });
+
+  test('un 401 sin ese código (contraseña incorrecta) no avisa', async () => {
+    let avisos = 0;
+    const dejar = alVencerLaSesion(() => avisos++);
+    responder('{"error":"Correo o contraseña incorrectos"}', 401);
+    await pedir('/api/auth/login', { metodo: 'POST', cuerpo: {} });
+    responder('{"error":"La contraseña actual es incorrecta"}', 401);
+    await pedir('/api/auth/cambiar-password', { metodo: 'POST', cuerpo: {} });
+    assert.equal(avisos, 0);
+    dejar();
+  });
+
+  test('después de dejar de escuchar ya no avisa', async () => {
+    let avisos = 0;
+    const dejar = alVencerLaSesion(() => avisos++);
+    dejar();
+    responder(SIN_SESION, 401);
+    await pedir('/api/equipos');
+    assert.equal(avisos, 0);
   });
 });

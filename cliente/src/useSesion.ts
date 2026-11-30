@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { pedir } from './api.ts';
+import { alVencerLaSesion, pedir } from './api.ts';
 
 export type Rol = 'encargado' | 'administrador' | 'usuario';
 
@@ -22,12 +22,23 @@ interface RespuestaSesion {
   debeCambiarPassword: boolean;
 }
 
+// `vencida` marca que se llegó al login porque la sesión venció con la pantalla abierta, para
+// avisar a la persona de por qué tiene que volver a entrar.
 export type Sesion =
-  { estado: 'cargando' } | { estado: 'sin-sesion' } | ({ estado: 'activa' } & RespuestaSesion);
+  | { estado: 'cargando' }
+  | { estado: 'sin-sesion'; vencida?: true }
+  | ({ estado: 'activa' } & RespuestaSesion);
 
 // Mismos límites que aplica el servidor. Aquí solo sirven para avisar antes de enviar;
 // quien decide de verdad es el servidor.
 export const LARGO_PASSWORD = { min: 10, max: 128 } as const;
+
+// Qué pasa con la sesión cuando el servidor avisa que venció. Solo una sesión activa puede
+// vencer: al abrir la página sin cookie, /api/auth/yo también responde 401 y eso no es un
+// vencimiento (se devuelve el mismo objeto, y React no vuelve a dibujar).
+export function sesionTrasVencer(sesion: Sesion): Sesion {
+  return sesion.estado === 'activa' ? { estado: 'sin-sesion', vencida: true } : sesion;
+}
 
 const NO_SE_CERRO_LA_SESION = 'No se pudo cerrar la sesión. Inténtalo de nuevo';
 
@@ -58,6 +69,10 @@ export function useSesion() {
     void comprobar();
     return () => control.abort();
   }, [aplicar]);
+
+  // Si cualquier llamada al servidor responde que no hay sesión, se vuelve al login. Así una
+  // pantalla abierta cuando vence la cookie (dura 8 horas) no se queda atascada en el error.
+  useEffect(() => alVencerLaSesion(() => setSesion(sesionTrasVencer)), []);
 
   // Devuelve null si salió bien, o el mensaje de error para mostrarlo.
   const iniciarSesion = useCallback(
