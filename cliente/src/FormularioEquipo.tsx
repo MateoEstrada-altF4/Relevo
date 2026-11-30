@@ -4,6 +4,7 @@ import { Alerta, Boton, Campo, Selector, Titulo } from './components/Controles.t
 import { nombreDe } from './formato.ts';
 import { Icono } from './components/Iconos.tsx';
 import TarjetaEquipo from './components/TarjetaEquipo.tsx';
+import { LARGO_MAX_SERIE } from './useEquipos.ts';
 import type { CuerpoEquipo, Equipo } from './useEquipos.ts';
 
 // Los campos del formulario son texto; al enviar se convierten a lo que espera el servidor.
@@ -98,7 +99,7 @@ export default function FormularioEquipo({
               tipo="text"
               valor={numeroSerie}
               alCambiar={setNumeroSerie}
-              maxLength={50}
+              maxLength={LARGO_MAX_SERIE}
               ayuda="Opcional. Los cables no suelen tener."
             />
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(200px,100%),1fr))] gap-[18px]">

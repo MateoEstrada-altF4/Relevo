@@ -4,6 +4,7 @@ import { Alerta, AreaTexto, Boton } from './Controles.tsx';
 import { nombreDe } from '../formato.ts';
 import { Icono } from './Iconos.tsx';
 import Modal from './Modal.tsx';
+import { LARGO_MAX_MOTIVO } from '../useEquipos.ts';
 import type { Equipo } from '../useEquipos.ts';
 
 // Los dos diálogos comparten la forma de enviar: se muestra el error si el servidor rechaza
@@ -61,7 +62,7 @@ export function DialogoBaja({
           alCambiar={setMotivo}
           placeholder="Ejemplo: pantalla dañada, fuera de garantía"
           ayuda="Obligatorio. Queda en la auditoría."
-          maxLength={500}
+          maxLength={LARGO_MAX_MOTIVO}
         />
         <Alerta mensaje={error} />
         <div className="flex flex-wrap items-center justify-end gap-3">

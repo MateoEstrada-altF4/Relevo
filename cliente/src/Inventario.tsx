@@ -1,33 +1,9 @@
 import { useState } from 'react';
 import { Alerta, Boton, Titulo } from './components/Controles.tsx';
 import Buscador from './components/Buscador.tsx';
-import { mayusculaInicial, nombreDe } from './formato.ts';
+import { etiquetaDeTipo, nombreDe, resumen } from './formato.ts';
 import TarjetaEquipo from './components/TarjetaEquipo.tsx';
 import { useEquipos } from './useEquipos.ts';
-import type { Equipo } from './useEquipos.ts';
-
-// "laptop" → "Laptops", "monitor" → "Monitores", "cable" → "Cables": las palabras que terminan
-// en r, l, n, d o z llevan "es"; el resto, "s" (las extranjeras como laptop también).
-function plural(tipo: string): string {
-  const nombre = mayusculaInicial(tipo);
-  return /[rlndz]$/i.test(nombre) ? `${nombre}es` : `${nombre}s`;
-}
-
-// "12 equipos: 5 disponibles, 6 prestados y 1 de baja." (solo los estados que existen).
-function resumen(equipos: Equipo[]): string {
-  const cuenta = (estado: Equipo['estado']) => equipos.filter((e) => e.estado === estado).length;
-  const partes = [
-    [cuenta('disponible'), (n: number) => `${n} ${n === 1 ? 'disponible' : 'disponibles'}`],
-    [cuenta('prestado'), (n: number) => `${n} ${n === 1 ? 'prestado' : 'prestados'}`],
-    [cuenta('en_mantenimiento'), (n: number) => `${n} en mantenimiento`],
-    [cuenta('de_baja'), (n: number) => `${n} de baja`],
-  ] as const;
-  const textos = partes.filter(([n]) => n > 0).map(([n, texto]) => texto(n));
-  const total = `${equipos.length} ${equipos.length === 1 ? 'equipo' : 'equipos'}`;
-  if (textos.length === 0) return `${total}.`;
-  const ultimo = textos.pop() as string;
-  return `${total}: ${textos.length > 0 ? `${textos.join(', ')} y ` : ''}${ultimo}.`;
-}
 
 // Inventario del encargado: solo lectura. Cada equipo es una tarjeta, con filtros por tipo
 // (con su cantidad) y búsqueda. Los cambios los hace el administrador.
@@ -78,7 +54,7 @@ export default function Inventario() {
               </Pastilla>
               {tipos.map((nombre) => (
                 <Pastilla key={nombre} activa={tipo === nombre} alPulsar={() => setTipo(nombre)}>
-                  {plural(nombre)} {equipos.filter((e) => e.tipo === nombre).length}
+                  {etiquetaDeTipo(nombre, equipos.filter((e) => e.tipo === nombre).length)}
                 </Pastilla>
               ))}
             </div>

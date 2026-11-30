@@ -10,7 +10,12 @@ export default defineConfig([
   js.configs.recommended,
   tseslint.configs.recommended,
   {
-    files: ['servidor/**/*.ts', 'cliente/vite.config.ts', 'eslint.config.js'],
+    files: [
+      'servidor/**/*.ts',
+      'cliente/vite.config.ts',
+      'cliente/pruebas/**/*.ts',
+      'eslint.config.js',
+    ],
     languageOptions: { globals: globals.node },
   },
   {

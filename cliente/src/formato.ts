@@ -1,4 +1,4 @@
-import type { EstadoEquipo } from './useEquipos.ts';
+import type { Equipo, EstadoEquipo } from './useEquipos.ts';
 
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
@@ -22,6 +22,29 @@ export function mayusculaInicial(texto: string): string {
 
 export function nombreDe(equipo: { tipo: string; numero: number }): string {
   return `${mayusculaInicial(equipo.tipo)} ${dosCifras(equipo.numero)}`;
+}
+
+// Filtro por tipo con su cantidad: "Laptop · 5". Sin plural a propósito: los tipos vienen de la
+// base, y una regla que adivina el plural en español fallaría con los que se agreguen
+// (un "router" no es un "routeres").
+export function etiquetaDeTipo(tipo: string, cantidad: number): string {
+  return `${mayusculaInicial(tipo)} · ${cantidad}`;
+}
+
+// "12 equipos: 5 disponibles, 6 prestados y 1 de baja." (solo los estados que existen).
+export function resumen(equipos: Pick<Equipo, 'estado'>[]): string {
+  const cuenta = (estado: EstadoEquipo) => equipos.filter((e) => e.estado === estado).length;
+  const partes = [
+    [cuenta('disponible'), (n: number) => `${n} ${n === 1 ? 'disponible' : 'disponibles'}`],
+    [cuenta('prestado'), (n: number) => `${n} ${n === 1 ? 'prestado' : 'prestados'}`],
+    [cuenta('en_mantenimiento'), (n: number) => `${n} en mantenimiento`],
+    [cuenta('de_baja'), (n: number) => `${n} de baja`],
+  ] as const;
+  const textos = partes.filter(([n]) => n > 0).map(([n, texto]) => texto(n));
+  const total = `${equipos.length} ${equipos.length === 1 ? 'equipo' : 'equipos'}`;
+  if (textos.length === 0) return `${total}.`;
+  const ultimo = textos.pop() as string;
+  return `${total}: ${textos.length > 0 ? `${textos.join(', ')} y ` : ''}${ultimo}.`;
 }
 
 export const NOMBRE_ESTADO: Record<EstadoEquipo, string> = {

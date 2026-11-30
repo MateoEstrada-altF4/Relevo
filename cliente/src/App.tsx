@@ -8,6 +8,7 @@ import Equipos from './Equipos.tsx';
 import Inventario from './Inventario.tsx';
 import Login from './Login.tsx';
 import Shell from './components/Shell.tsx';
+import { pantallaPara } from './pantalla.ts';
 import { useSesion } from './useSesion.ts';
 import type { Rol, Sesion } from './useSesion.ts';
 
@@ -17,8 +18,9 @@ function temaDe(sesion: Sesion): 'neutro' | Rol {
   return sesion.estado === 'activa' ? sesion.usuario.rol : 'neutro';
 }
 
-// Qué pantalla se ve depende de la sesión: sin sesión, el login; con contraseña temporal,
-// el cambio obligatorio; con sesión normal, el estado del servidor y la base.
+// Qué pantalla se ve lo decide pantallaPara (pantalla.ts); aquí solo se dibuja cada una.
+// Equipos e inventario van en la estructura con barra lateral del boceto; las demás, bajo
+// la cabecera de Relevo.
 export default function App() {
   const { sesion, iniciarSesion, cerrarSesion, cambiarPassword } = useSesion();
 
@@ -28,53 +30,46 @@ export default function App() {
     document.documentElement.dataset.tema = tema;
   }, [tema]);
 
-  // Administrador y encargado trabajan con el inventario, en la estructura con barra lateral
-  // del boceto. El administrador gestiona los equipos; el encargado solo los consulta.
-  if (
-    sesion.estado === 'activa' &&
-    !sesion.debeCambiarPassword &&
-    sesion.usuario.rol !== 'usuario'
-  ) {
-    const esAdministrador = sesion.usuario.rol === 'administrador';
+  const nombre = pantallaPara(sesion);
+
+  if (sesion.estado === 'activa' && (nombre === 'equipos' || nombre === 'inventario')) {
     return (
       <Shell
         usuario={sesion.usuario}
-        seccion={esAdministrador ? 'Equipos' : 'Inventario'}
+        seccion={nombre === 'equipos' ? 'Equipos' : 'Inventario'}
         cerrarSesion={cerrarSesion}
       >
-        {esAdministrador ? <Equipos /> : <Inventario />}
+        {nombre === 'equipos' ? <Equipos /> : <Inventario />}
       </Shell>
     );
   }
 
-  let pantalla: ReactNode;
-  switch (sesion.estado) {
-    case 'cargando':
-      pantalla = <p className="mt-8 text-tema-700">Comprobando la sesión…</p>;
-      break;
-    case 'sin-sesion':
-      pantalla = (
-        <Centrado>
-          <Login alEnviar={iniciarSesion} />
-        </Centrado>
-      );
-      break;
-    case 'activa':
-      pantalla = sesion.debeCambiarPassword ? (
-        <Centrado>
-          <CambiarPassword
-            nombre={sesion.usuario.nombre}
-            alEnviar={cambiarPassword}
-            cerrarSesion={cerrarSesion}
-          />
-        </Centrado>
-      ) : (
-        <>
-          <BarraDeSesion usuario={sesion.usuario} cerrarSesion={cerrarSesion} />
-          <PanelEstado />
-        </>
-      );
-      break;
+  let pantalla: ReactNode = null;
+  if (nombre === 'cargando') {
+    pantalla = <p className="mt-8 text-tema-700">Comprobando la sesión…</p>;
+  } else if (nombre === 'login') {
+    pantalla = (
+      <Centrado>
+        <Login alEnviar={iniciarSesion} />
+      </Centrado>
+    );
+  } else if (sesion.estado === 'activa' && nombre === 'cambiar-password') {
+    pantalla = (
+      <Centrado>
+        <CambiarPassword
+          nombre={sesion.usuario.nombre}
+          alEnviar={cambiarPassword}
+          cerrarSesion={cerrarSesion}
+        />
+      </Centrado>
+    );
+  } else if (sesion.estado === 'activa' && nombre === 'estado') {
+    pantalla = (
+      <>
+        <BarraDeSesion usuario={sesion.usuario} cerrarSesion={cerrarSesion} />
+        <PanelEstado />
+      </>
+    );
   }
 
   return (

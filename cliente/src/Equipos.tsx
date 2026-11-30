@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { accionDe } from './acciones.ts';
 import Buscador from './components/Buscador.tsx';
 import { Alerta, Boton, Titulo } from './components/Controles.tsx';
 import { DialogoBaja, DialogoEliminar } from './components/Dialogos.tsx';
@@ -173,7 +174,8 @@ function Cabecera({ children }: { children: ReactNode }) {
   );
 }
 
-// Solo se ofrece la acción que cabe. Un equipo de baja ya no admite cambios.
+// Solo se ofrece la acción que cabe (la regla está en acciones.ts). Un equipo de baja ya no
+// admite cambios, ni siquiera editarlo.
 function Acciones({
   equipo,
   alEditar,
@@ -183,20 +185,21 @@ function Acciones({
   alEditar: () => void;
   alDialogo: (tipo: 'baja' | 'eliminar') => void;
 }) {
-  if (equipo.estado === 'de_baja') return null;
+  const accion = accionDe(equipo);
+  if (accion === 'ninguna') return null;
   const nombre = nombreDe(equipo);
   return (
     <span className="flex items-center gap-3.5">
       <EnlaceAccion alPulsar={alEditar} etiqueta={`Editar ${nombre}`}>
         Editar
       </EnlaceAccion>
-      {equipo.estado === 'prestado' ? (
-        <span className="text-[13px] text-rl-suave">Prestado</span>
-      ) : equipo.tieneHistorial ? (
+      {accion === 'prestado' && <span className="text-[13px] text-rl-suave">Prestado</span>}
+      {accion === 'baja' && (
         <EnlaceAccion peligro alPulsar={() => alDialogo('baja')} etiqueta={`Dar de baja ${nombre}`}>
           Dar de baja
         </EnlaceAccion>
-      ) : (
+      )}
+      {accion === 'eliminar' && (
         <EnlaceAccion
           peligro
           alPulsar={() => alDialogo('eliminar')}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { mensajeDeError, SIN_RESPUESTA } from './useSesion.ts';
+import { pedir } from './api.ts';
+import type { Respuesta } from './api.ts';
 
 export type EstadoEquipo = 'disponible' | 'prestado' | 'en_mantenimiento' | 'de_baja';
 
@@ -29,27 +30,27 @@ export interface CuerpoEquipo {
   proximoMantenimiento: string | null;
 }
 
-type Carga = { estado: 'cargando' } | { estado: 'error'; mensaje: string } | { estado: 'listo' };
+// Mismos límites que las columnas del servidor (servidor/src/equipos/modelo.ts). Aquí solo
+// sirven para no dejar escribir de más; quien decide de verdad es el servidor.
+export const LARGO_MAX_SERIE = 50;
+export const LARGO_MAX_MOTIVO = 500;
 
-const JSON_HEADERS = { 'content-type': 'application/json' };
+type Carga = { estado: 'cargando' } | { estado: 'error'; mensaje: string } | { estado: 'listo' };
 
 interface Inventario {
   equipos: Equipo[];
   tipos: string[];
 }
 
-// Pide al servidor la lista de equipos y el catálogo de tipos. Lanza un Error con el mensaje
-// del servidor si responde con un error; un TypeError (de fetch) si no responde.
-async function leerInventario(signal?: AbortSignal): Promise<Inventario> {
-  const [respuestaEquipos, respuestaTipos] = await Promise.all([
-    fetch('/api/equipos', { signal }),
-    fetch('/api/equipos/tipos', { signal }),
+// Pide al servidor la lista de equipos y el catálogo de tipos, a la vez.
+async function leerInventario(signal?: AbortSignal): Promise<Respuesta<Inventario>> {
+  const [equipos, tipos] = await Promise.all([
+    pedir<{ equipos: Equipo[] }>('/api/equipos', { signal }),
+    pedir<{ tipos: string[] }>('/api/equipos/tipos', { signal }),
   ]);
-  if (!respuestaEquipos.ok) throw new Error(await mensajeDeError(respuestaEquipos));
-  if (!respuestaTipos.ok) throw new Error(await mensajeDeError(respuestaTipos));
-  const { equipos } = (await respuestaEquipos.json()) as { equipos: Equipo[] };
-  const { tipos } = (await respuestaTipos.json()) as { tipos: string[] };
-  return { equipos, tipos };
+  if (!equipos.ok) return equipos;
+  if (!tipos.ok) return tipos;
+  return { ok: true, datos: { equipos: equipos.datos.equipos, tipos: tipos.datos.tipos } };
 }
 
 // Maneja el inventario del servidor. Cada acción devuelve null si salió bien, o el mensaje de
@@ -59,54 +60,40 @@ export function useEquipos() {
   const [equipos, setEquipos] = useState<Equipo[]>([]);
   const [tipos, setTipos] = useState<string[]>([]);
 
-  const aplicar = useCallback((inventario: Inventario) => {
-    setEquipos(inventario.equipos);
-    setTipos(inventario.tipos);
+  const aplicar = useCallback((respuesta: Respuesta<Inventario>) => {
+    if (!respuesta.ok) {
+      setCarga({ estado: 'error', mensaje: respuesta.error });
+      return;
+    }
+    setEquipos(respuesta.datos.equipos);
+    setTipos(respuesta.datos.tipos);
     setCarga({ estado: 'listo' });
-  }, []);
-
-  const fallar = useCallback((error: unknown) => {
-    // Un TypeError de fetch significa que el servidor no respondió.
-    const mensaje = error instanceof TypeError ? SIN_RESPUESTA : (error as Error).message;
-    setCarga({ estado: 'error', mensaje });
   }, []);
 
   // Al abrir la pantalla se pide el inventario; si se cierra antes de que llegue, se descarta.
   useEffect(() => {
     const control = new AbortController();
-    leerInventario(control.signal)
-      .then((inventario) => {
-        if (!control.signal.aborted) aplicar(inventario);
-      })
-      .catch((error: unknown) => {
-        if (!control.signal.aborted) fallar(error);
-      });
+    void leerInventario(control.signal).then((respuesta) => {
+      if (!control.signal.aborted) aplicar(respuesta);
+    });
     return () => control.abort();
-  }, [aplicar, fallar]);
+  }, [aplicar]);
 
   const cargar = useCallback(async () => {
-    try {
-      aplicar(await leerInventario());
-    } catch (error) {
-      fallar(error);
-    }
-  }, [aplicar, fallar]);
+    aplicar(await leerInventario());
+  }, [aplicar]);
 
   // Envía un cambio y, si el servidor lo acepta, recarga la lista.
   const enviar = useCallback(
-    async (ruta: string, metodo: string, cuerpo?: unknown): Promise<string | null> => {
-      try {
-        const respuesta = await fetch(ruta, {
-          method: metodo,
-          headers: cuerpo === undefined ? undefined : JSON_HEADERS,
-          body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
-        });
-        if (!respuesta.ok) return await mensajeDeError(respuesta);
-        await cargar();
-        return null;
-      } catch {
-        return SIN_RESPUESTA;
-      }
+    async (
+      ruta: string,
+      metodo: 'POST' | 'PATCH' | 'DELETE',
+      cuerpo?: unknown,
+    ): Promise<string | null> => {
+      const respuesta = await pedir(ruta, { metodo, cuerpo });
+      if (!respuesta.ok) return respuesta.error;
+      await cargar();
+      return null;
     },
     [cargar],
   );

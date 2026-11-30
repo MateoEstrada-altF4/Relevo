@@ -10,7 +10,7 @@
   ],
   "scripts": {
     "dev": "concurrently -n servidor,cliente -c blue,green \"npm run dev -w servidor\" \"npm run dev -w cliente\"",
-    "test": "npm test -w servidor",
+    "test": "npm test --workspaces --if-present",
     "build": "npm run build -w cliente",
     "bd:levantar": "docker compose up -d",
     "bd:apagar": "docker compose down",
