@@ -257,7 +257,7 @@ La cookie queda vencida (año 1970) y el navegador la borra. **12. `GET /yo` des
 npm test
 ```
 
-130 pruebas del servidor (7 que ya existían, 73 del login y el registro y 50 del inventario de equipos, sección 13) y 9 del cliente (sección 13). Cada archivo del servidor y lo que protege:
+130 pruebas del servidor (7 que ya existían, 73 del login y el registro y 50 del inventario de equipos, sección 13) y 15 del cliente (sección 13). Cada archivo del servidor y lo que protege:
 
 | Archivo | Qué comprueba |
 |---------|---------------|
@@ -405,4 +405,6 @@ El estado se muestra con texto y un símbolo además del color, y las ventanas u
 
 `servidor/pruebas/equipos/validacion.test.ts` (17 pruebas): la validación, escrita con zod igual que la de cuentas, con valores sueltos: tipo obligatorio, número entero, serie y frecuencia que aceptan `null`, fechas que existen de verdad (`z.iso.date()`: el 2026-02-30 no), el orden de las fechas, una edición sin cambios, el motivo de la baja, los filtros de la lista y el id de la URL. Los tipos de los datos validados salen de los esquemas (`z.infer`); los estados y los límites de las columnas están en `servidor/src/equipos/modelo.ts`; la función `leer`, el tipo `Lectura` y `MAX_ENTERO_BD` viven en `servidor/src/validacion.ts`.
 
-`cliente/pruebas/` (9 pruebas, con `node --test`, sin navegador): `pantallaPara` para cada sesión y rol, `accionDe` para cada estado, `etiquetaDeTipo` y `resumen`.
+`cliente/pruebas/` (15 pruebas, con `node --test`, sin navegador): `pantallaPara` para cada sesión y rol, `accionDe` para cada estado, `etiquetaDeTipo`, `resumen` y `pedir()` con un `fetch` falso (JSON, 204, errores, sin red y un 200 que no es JSON, que no debe romper la pantalla).
+
+`App` dibuja la pantalla con un `switch` exhaustivo: el `default` asigna la pantalla a una variable `never`, así que si se agrega una pantalla nueva y se olvida dibujarla, TypeScript lo marca al compilar en vez de mostrar una página vacía.

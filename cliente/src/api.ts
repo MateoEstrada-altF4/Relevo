@@ -4,6 +4,7 @@
 // pendiente en su propio issue.
 
 export const SIN_RESPUESTA = 'Sin respuesta del servidor';
+export const RESPUESTA_INESPERADA = 'Respuesta inesperada del servidor';
 
 export type Respuesta<T> = { ok: true; datos: T } | { ok: false; error: string };
 
@@ -44,6 +45,13 @@ export async function pedir<T>(
     return { ok: false, error: SIN_RESPUESTA };
   }
   if (!respuesta.ok) return { ok: false, error: await mensajeDeError(respuesta) };
-  const texto = await respuesta.text();
-  return { ok: true, datos: (texto ? JSON.parse(texto) : null) as T };
+  // Leer el cuerpo también puede fallar: la conexión se corta a la mitad, o algo que no es este
+  // servidor (un proxy, el servidor de desarrollo) responde 200 con una página HTML. Sin este
+  // try, el error escaparía y la pantalla se quedaría esperando para siempre.
+  try {
+    const texto = await respuesta.text();
+    return { ok: true, datos: (texto ? JSON.parse(texto) : null) as T };
+  } catch {
+    return { ok: false, error: RESPUESTA_INESPERADA };
+  }
 }
