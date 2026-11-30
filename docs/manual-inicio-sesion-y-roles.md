@@ -41,7 +41,9 @@ app.get('/ruta', autenticar(bd), exigirRol('administrador'), (req, res) => { ...
 | **401** | No sé quién eres | Sin cookie, cookie vencida, cuenta desactivada |
 | **403** | Sé quién eres, pero no puedes | Un `usuario` pidiendo algo de administrador |
 
-Distinguirlos le sirve al cliente: con 401 muestra la pantalla de login; con 403 muestra "no tienes permiso".
+Distinguirlos le sirve al cliente: con 403 muestra "no tienes permiso"; con el 401 de `autenticar` vuelve a la pantalla de login.
+
+Ojo: el login y el cambio de contraseña también responden 401 cuando la contraseña es incorrecta, y ahí la persona debe ver el error en el formulario, no ser expulsada. Por eso el 401 de `autenticar` lleva `codigo: 'SIN_SESION'`, y el cliente solo vuelve al login con ese código (Issue #24). Si la sesión estaba abierta, el login avisa "Tu sesión venció".
 
 ---
 
@@ -217,7 +219,7 @@ Obsérvese que la respuesta **no** incluye la huella de la contraseña.
 **2. `GET /yo` con la cookie → 200** con los mismos datos. **3. Sin cookie →**
 ```
 HTTP/1.1 401 Unauthorized
-{"error":"Inicia sesión para continuar"}
+{"error":"Inicia sesión para continuar","codigo":"SIN_SESION"}
 ```
 
 **4 y 5. Contraseña incorrecta y correo inexistente: exactamente la misma respuesta**
