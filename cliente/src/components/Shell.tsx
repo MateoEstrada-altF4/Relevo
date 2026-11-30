@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import { Icono, Logo } from './Iconos.tsx';
-import { useSalir } from './useSalir.ts';
-import { useSalud } from './useSalud.ts';
-import { NOMBRE_ROL } from './useSesion.ts';
-import type { UsuarioSesion } from './useSesion.ts';
+import { useSalir } from '../useSalir.ts';
+import { useSalud } from '../useSalud.ts';
+import { NOMBRE_ROL } from '../useSesion.ts';
+import type { UsuarioSesion } from '../useSesion.ts';
 
 function iniciales(nombre: string): string {
   return nombre

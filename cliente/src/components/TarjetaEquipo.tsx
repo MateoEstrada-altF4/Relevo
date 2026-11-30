@@ -1,5 +1,5 @@
-import { dosCifras, fechaCorta, NOMBRE_ESTADO } from './formato.ts';
-import type { EstadoEquipo } from './useEquipos.ts';
+import { dosCifras, fechaCorta, NOMBRE_ESTADO } from '../formato.ts';
+import type { EstadoEquipo } from '../useEquipos.ts';
 
 // El pie de la tarjeta lleva el color del estado, y además su nombre en texto.
 const PIE: Record<EstadoEquipo, string> = {

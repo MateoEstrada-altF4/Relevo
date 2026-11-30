@@ -7,7 +7,7 @@ import PanelEstado from './components/PanelEstado.tsx';
 import Equipos from './Equipos.tsx';
 import Inventario from './Inventario.tsx';
 import Login from './Login.tsx';
-import Shell from './Shell.tsx';
+import Shell from './components/Shell.tsx';
 import { useSesion } from './useSesion.ts';
 import type { Rol, Sesion } from './useSesion.ts';
 

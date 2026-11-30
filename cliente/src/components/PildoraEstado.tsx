@@ -1,5 +1,5 @@
-import { NOMBRE_ESTADO } from './formato.ts';
-import type { EstadoEquipo } from './useEquipos.ts';
+import { NOMBRE_ESTADO } from '../formato.ts';
+import type { EstadoEquipo } from '../useEquipos.ts';
 
 // El estado nunca se dice solo con color: cada uno lleva su texto y un símbolo distinto.
 const ESTILO: Record<EstadoEquipo, { simbolo: string; clases: string }> = {

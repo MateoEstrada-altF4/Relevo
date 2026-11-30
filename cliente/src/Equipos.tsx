@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Alerta, Boton, Titulo } from './Controles.tsx';
-import { DialogoBaja, DialogoEliminar } from './Dialogos.tsx';
+import Buscador from './components/Buscador.tsx';
+import { Alerta, Boton, Titulo } from './components/Controles.tsx';
+import { DialogoBaja, DialogoEliminar } from './components/Dialogos.tsx';
 import FormularioEquipo from './FormularioEquipo.tsx';
 import { dosCifras, fechaCorta, nombreDe } from './formato.ts';
-import { Icono } from './Iconos.tsx';
-import PildoraEstado from './PildoraEstado.tsx';
+import { Icono } from './components/Iconos.tsx';
+import PildoraEstado from './components/PildoraEstado.tsx';
 import { useEquipos } from './useEquipos.ts';
 import type { Equipo } from './useEquipos.ts';
 
@@ -169,33 +170,6 @@ function Cabecera({ children }: { children: ReactNode }) {
     <th scope="col" className="px-[18px] py-2.5 font-medium">
       {children}
     </th>
-  );
-}
-
-export function Buscador({
-  valor,
-  alCambiar,
-}: {
-  valor: string;
-  alCambiar: (valor: string) => void;
-}) {
-  return (
-    <div className="relative w-full max-w-[340px] min-w-[240px]">
-      <span className="pointer-events-none absolute top-3.5 left-3 text-rl-suave">
-        <Icono nombre="lupa" tamano={18} />
-      </span>
-      <label htmlFor="buscar-equipo" className="sr-only">
-        Buscar equipo
-      </label>
-      <input
-        id="buscar-equipo"
-        type="text"
-        value={valor}
-        onChange={(evento) => alCambiar(evento.target.value)}
-        placeholder="Buscar equipo"
-        className="min-h-11 w-full rounded-lg border border-rl-entrada bg-white pr-3 pl-[38px]"
-      />
-    </div>
   );
 }
 

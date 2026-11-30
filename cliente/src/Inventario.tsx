@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Alerta, Boton, Titulo } from './Controles.tsx';
-import { Buscador } from './Equipos.tsx';
+import { Alerta, Boton, Titulo } from './components/Controles.tsx';
+import Buscador from './components/Buscador.tsx';
 import { mayusculaInicial, nombreDe } from './formato.ts';
-import TarjetaEquipo from './TarjetaEquipo.tsx';
+import TarjetaEquipo from './components/TarjetaEquipo.tsx';
 import { useEquipos } from './useEquipos.ts';
 import type { Equipo } from './useEquipos.ts';
 

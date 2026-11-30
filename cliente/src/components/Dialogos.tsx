@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Alerta, AreaTexto, Boton } from './Controles.tsx';
-import { nombreDe } from './formato.ts';
+import { nombreDe } from '../formato.ts';
 import { Icono } from './Iconos.tsx';
 import Modal from './Modal.tsx';
-import type { Equipo } from './useEquipos.ts';
+import type { Equipo } from '../useEquipos.ts';
 
 // Los dos diálogos comparten la forma de enviar: se muestra el error si el servidor rechaza
 // la acción, y la ventana se cierra desde fuera cuando sale bien.

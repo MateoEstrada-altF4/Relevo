@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { Alerta, Boton, Campo, Selector, Titulo } from './Controles.tsx';
+import { Alerta, Boton, Campo, Selector, Titulo } from './components/Controles.tsx';
 import { nombreDe } from './formato.ts';
-import { Icono } from './Iconos.tsx';
-import TarjetaEquipo from './TarjetaEquipo.tsx';
+import { Icono } from './components/Iconos.tsx';
+import TarjetaEquipo from './components/TarjetaEquipo.tsx';
 import type { CuerpoEquipo, Equipo } from './useEquipos.ts';
 
 // Los campos del formulario son texto; al enviar se convierten a lo que espera el servidor.
