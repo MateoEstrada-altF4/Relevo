@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
+  leerIdEquipo,
   validarCambiosEquipo,
   validarEquipoNuevo,
+  validarFiltros,
   validarMotivoBaja,
 } from '../../src/equipos/validacion.ts';
 import type { Lectura } from '../../src/validacion.ts';
@@ -117,6 +119,33 @@ describe('validarCambiosEquipo', () => {
 
   test('revisa los campos igual que al crear', () => {
     assert.equal(error(validarCambiosEquipo({ tipo: '' })), 'El tipo de equipo no es válido');
+  });
+});
+
+describe('validarFiltros', () => {
+  test('acepta un tipo y un estado conocidos, o ninguno', () => {
+    assert.deepEqual(validarFiltros({}), { datos: {} });
+    assert.deepEqual(validarFiltros({ tipo: 'laptop', estado: 'prestado' }), {
+      datos: { tipo: 'laptop', estado: 'prestado' },
+    });
+  });
+
+  test('rechaza un estado desconocido y un tipo repetido (?tipo=a&tipo=b)', () => {
+    assert.match(error(validarFiltros({ estado: 'perdido' })), /El estado debe ser uno de/);
+    assert.equal(error(validarFiltros({ tipo: ['a', 'b'] })), 'El filtro de tipo no es válido');
+  });
+});
+
+describe('leerIdEquipo', () => {
+  test('lee un entero positivo que cabe en la columna', () => {
+    assert.equal(leerIdEquipo('42'), 42);
+    assert.equal(leerIdEquipo('2147483647'), 2_147_483_647);
+  });
+
+  test('cualquier otra cosa es un id imposible: null', () => {
+    for (const texto of ['0', '-1', '1.5', 'abc', '2147483648', '']) {
+      assert.equal(leerIdEquipo(texto), null, texto);
+    }
   });
 });
 

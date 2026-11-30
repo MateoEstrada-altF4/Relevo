@@ -297,6 +297,19 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
       assert.ok((r.cuerpo?.equipo?.numero as number) > 9100);
     });
 
+    test('dos altas a la vez sin número reciben números distintos (se reintenta el choque)', async () => {
+      await crear({ tipo: 'monitor', numero: 9_950_000 });
+      const alta = () =>
+        pedir('POST', '/api/equipos', cookies.administrador, {
+          tipo: 'monitor',
+          numeroSerie: serieNueva(),
+        });
+      const [a, b] = await Promise.all([alta(), alta()]);
+      assert.equal(a.estado, 201, JSON.stringify(a.cuerpo));
+      assert.equal(b.estado, 201, JSON.stringify(b.cuerpo));
+      assert.notEqual(a.cuerpo?.equipo?.numero, b.cuerpo?.equipo?.numero);
+    });
+
     test('el mismo número en el mismo tipo da 409; en otro tipo se permite', async () => {
       await crear({ tipo: 'laptop', numero: 9200 });
       const repetido = await pedir('POST', '/api/equipos', cookies.administrador, {
@@ -379,6 +392,15 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
       assert.equal(r.cuerpo?.equipo?.numeroSerie, serie, 'lo que no se envió no cambia');
     });
 
+    test('cambiar a un tipo que no está en el catálogo da 400 con ese motivo', async () => {
+      const id = await crear();
+      const r = await pedir('PATCH', `/api/equipos/${id}`, cookies.administrador, {
+        tipo: 'impresora',
+      });
+      assert.equal(r.estado, 400);
+      assert.equal(r.cuerpo?.error, 'El tipo de equipo no existe');
+    });
+
     test('mover un equipo a un número ocupado da 409', async () => {
       await crear({ numero: 9400 });
       const id = await crear({ numero: 9401 });
@@ -433,6 +455,22 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
       );
       assert.equal(rows.length, 1);
       assert.equal(rows[0].datos.numero, 9600);
+    });
+
+    test('el número de un equipo eliminado vuelve a usarse (nunca tuvo historial)', async () => {
+      // Con el 9 959 999 y el 9 960 000, se elimina el más alto: el siguiente vuelve a ser ese.
+      await crear({ tipo: 'cable', numero: 9_959_999 });
+      const id = await crear({ tipo: 'cable', numero: 9_960_000 });
+      assert.equal(
+        (await pedir('DELETE', `/api/equipos/${id}`, cookies.administrador)).estado,
+        204,
+      );
+      const r = await pedir('POST', '/api/equipos', cookies.administrador, {
+        tipo: 'cable',
+        numeroSerie: serieNueva(),
+      });
+      assert.equal(r.estado, 201);
+      assert.equal(r.cuerpo?.equipo?.numero, 9_960_000);
     });
 
     test('un equipo con historial NO se elimina: 409, sigue existiendo y no se anota nada', async () => {

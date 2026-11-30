@@ -1,7 +1,6 @@
 import type { ConsultaBd } from '../bd.ts';
-
-export const ESTADOS_EQUIPO = ['disponible', 'prestado', 'en_mantenimiento', 'de_baja'] as const;
-export type EstadoEquipo = (typeof ESTADOS_EQUIPO)[number];
+import type { EstadoEquipo } from './modelo.ts';
+import type { CambiosEquipo, DatosEquipoNuevo, FiltrosEquipos } from './validacion.ts';
 
 export interface Equipo {
   id: number;
@@ -67,7 +66,6 @@ function aEquipo(fila: FilaEquipo): Equipo {
 
 // Códigos de error de PostgreSQL que esta capa traduce a respuestas del servidor.
 const VIOLACION_UNICA = '23505';
-const VIOLACION_NO_NULO = '23502';
 const VIOLACION_CHECK = '23514';
 const VIOLACION_LLAVE_FORANEA = '23503';
 
@@ -86,9 +84,17 @@ export async function listarTipos(bd: ConsultaBd): Promise<string[]> {
   return rows.map((fila) => fila.nombre);
 }
 
+// Id del tipo con ese nombre, o null si no está en el catálogo.
+async function buscarIdTipo(bd: ConsultaBd, nombre: string): Promise<number | null> {
+  const { rows } = await bd.query<{ id: number }>('select id from tipo_equipo where nombre = $1', [
+    nombre,
+  ]);
+  return rows[0]?.id ?? null;
+}
+
 export async function listarEquipos(
   bd: ConsultaBd,
-  filtros: { tipo?: string; estado?: EstadoEquipo } = {},
+  filtros: FiltrosEquipos = {},
 ): Promise<Equipo[]> {
   const { rows } = await bd.query<FilaEquipo>(
     `${SELECT_EQUIPO}
@@ -105,23 +111,34 @@ export async function buscarEquipo(bd: ConsultaBd, id: number): Promise<Equipo |
   return rows[0] ? aEquipo(rows[0]) : null;
 }
 
-export interface DatosEquipoNuevo {
-  tipo: string;
-  numero?: number;
-  numeroSerie?: string | null;
-  frecuenciaMantenimientoMeses?: number | null;
-  ultimoMantenimiento?: string | null;
-  proximoMantenimiento?: string | null;
-}
-
 export type ResultadoCrear =
   { equipo: Equipo } | { problema: 'tipo' | 'numero' | 'serie' | 'fechas' };
 
-// Si no llega "numero", se asigna el siguiente libre de su tipo (el 13 después del 12).
+// Número automático: si no llega "numero", se asigna el mayor de su tipo + 1 (el 13 después
+// del 12). Dos decisiones:
+//
+// - El número de un equipo ELIMINADO sí puede volver a usarse. Solo se elimina un equipo sin
+//   historial (ni préstamos ni mantenimientos: lo impide ON DELETE RESTRICT), es decir, uno
+//   creado por error, así que no hay registros que se puedan confundir. Un equipo dado de BAJA
+//   conserva su fila, y con ella su número, para siempre. En la auditoría, cada equipo eliminado
+//   se distingue por registro_id: su id, que la base nunca reutiliza (GENERATED AS IDENTITY).
+// - Si dos administradores crean a la vez un equipo del mismo tipo sin número, los dos calculan
+//   el mismo y el índice único rechaza al segundo. Como ese número no lo eligió la persona, se
+//   reintenta UNA vez: con el primero ya guardado, el cálculo da el siguiente. Si el número lo
+//   escribió la persona, el choque es real y se responde 409.
 export async function crearEquipo(
   bd: ConsultaBd,
   datos: DatosEquipoNuevo,
 ): Promise<ResultadoCrear> {
+  const resultado = await insertarEquipo(bd, datos);
+  const numeroAutomatico = datos.numero === undefined;
+  if (numeroAutomatico && 'problema' in resultado && resultado.problema === 'numero') {
+    return insertarEquipo(bd, datos);
+  }
+  return resultado;
+}
+
+async function insertarEquipo(bd: ConsultaBd, datos: DatosEquipoNuevo): Promise<ResultadoCrear> {
   try {
     const { rows } = await bd.query<{ id: number }>(
       `insert into equipo (tipo_equipo_id, numero, numero_serie, frecuencia_mantenimiento_meses,
@@ -153,15 +170,6 @@ export async function crearEquipo(
   }
 }
 
-export interface CambiosEquipo {
-  tipo?: string;
-  numero?: number;
-  numeroSerie?: string | null;
-  frecuenciaMantenimientoMeses?: number | null;
-  ultimoMantenimiento?: string | null;
-  proximoMantenimiento?: string | null;
-}
-
 export type ResultadoActualizar =
   | { equipo: Equipo }
   | { problema: 'no-existe' | 'de-baja' | 'tipo' | 'numero' | 'serie' | 'fechas' };
@@ -180,11 +188,12 @@ export async function actualizarEquipo(
     asignaciones.push(`${columna} = $${valores.length}${molde}`);
   };
 
+  // El tipo se busca antes en el catálogo: si no existe se dice así, sin esperar a que la base
+  // falle por otra razón.
   if (cambios.tipo !== undefined) {
-    valores.push(cambios.tipo);
-    asignaciones.push(
-      `tipo_equipo_id = (select id from tipo_equipo where nombre = $${valores.length})`,
-    );
+    const tipoId = await buscarIdTipo(bd, cambios.tipo);
+    if (tipoId === null) return { problema: 'tipo' };
+    agregar('tipo_equipo_id', tipoId);
   }
   if (cambios.numero !== undefined) agregar('numero', cambios.numero);
   if (cambios.numeroSerie !== undefined) agregar('numero_serie', cambios.numeroSerie);
@@ -211,7 +220,6 @@ export async function actualizarEquipo(
   } catch (error) {
     const codigo = codigoDe(error);
     if (codigo === VIOLACION_UNICA) return { problema: conflictoDe(error) };
-    if (codigo === VIOLACION_NO_NULO) return { problema: 'tipo' };
     if (codigo === VIOLACION_CHECK) return { problema: 'fechas' };
     throw error;
   }

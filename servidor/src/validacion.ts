@@ -5,6 +5,10 @@ import { z } from 'zod';
 
 export type Lectura<T> = { datos: T } | { error: string };
 
+// El mayor valor de una columna INTEGER de PostgreSQL. Un número o un id más grande no cabe en
+// la base, así que se rechaza antes de consultarla.
+export const MAX_ENTERO_BD = 2_147_483_647;
+
 // Revisa un cuerpo con un esquema, sin tocar la base ni Express, así que se prueba con valores
 // sueltos. Devuelve los datos ya limpios o el mensaje de lo primero que está mal. Un cuerpo que
 // no es un objeto (texto, null, lista) se trata como uno vacío: falla en el primer campo.

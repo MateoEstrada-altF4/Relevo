@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import type { Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import { autenticar, exigirPasswordVigente, exigirRol, usuarioActual } from '../auth/middleware.ts';
 import type { ConsultaBd } from '../bd.ts';
 import {
@@ -8,14 +8,17 @@ import {
   crearEquipo,
   darDeBajaEquipo,
   eliminarEquipo,
-  ESTADOS_EQUIPO,
   listarEquipos,
   listarTipos,
 } from './datos.ts';
-import type { EstadoEquipo } from './datos.ts';
-import { validarCambiosEquipo, validarEquipoNuevo, validarMotivoBaja } from './validacion.ts';
-
-const MAX_ID = 2_147_483_647;
+import {
+  leerIdEquipo,
+  MENSAJE_ORDEN_FECHAS,
+  validarCambiosEquipo,
+  validarEquipoNuevo,
+  validarFiltros,
+  validarMotivoBaja,
+} from './validacion.ts';
 
 const NO_EXISTE = { error: 'El equipo no existe' };
 const DE_BAJA = { error: 'El equipo está de baja y ya no se puede cambiar' };
@@ -23,20 +26,32 @@ const MENSAJES_PROBLEMA = {
   tipo: 'El tipo de equipo no existe',
   numero: 'Ya hay un equipo de ese tipo con ese número',
   serie: 'Ya hay un equipo con ese número de serie',
-  fechas: 'El próximo mantenimiento debe ser posterior al último',
+  fechas: MENSAJE_ORDEN_FECHAS,
 } as const;
-
-// El id de la URL debe ser un entero que quepa en la columna; si no, ese equipo no existe.
-function leerId(texto: string): number | null {
-  if (!/^\d+$/.test(texto)) return null;
-  const id = Number(texto);
-  return id > 0 && id <= MAX_ID ? id : null;
-}
 
 function responderProblema(res: Response, problema: keyof typeof MENSAJES_PROBLEMA) {
   // Un dato inválido es 400; un valor que choca con otro equipo ya existente es 409.
   const estado = problema === 'numero' || problema === 'serie' ? 409 : 400;
   res.status(estado).json({ error: MENSAJES_PROBLEMA[problema] });
+}
+
+// Lee el :id de la URL una sola vez para todas las rutas que lo llevan. Si no es un id posible,
+// ese equipo no existe (404). Va DESPUÉS de revisar el rol, para que quien no tiene permiso
+// reciba 403 sin importar qué id escribió.
+function conIdEquipo(req: Request, res: Response, next: NextFunction) {
+  const id = leerIdEquipo(req.params.id as string);
+  if (id === null) {
+    res.status(404).json(NO_EXISTE);
+    return;
+  }
+  res.locals.equipoId = id;
+  next();
+}
+
+function idEquipo(res: Response): number {
+  const id = res.locals.equipoId as number | undefined;
+  if (id === undefined) throw new Error('idEquipo() se usó sin pasar antes por conIdEquipo');
+  return id;
 }
 
 // Inventario de equipos. Todas las rutas pasan por: autenticar (401), exigirPasswordVigente
@@ -54,23 +69,16 @@ export function crearRutasEquipos({ bd }: { bd: ConsultaBd }): Router {
   });
 
   router.get('/', consulta, async (req, res) => {
-    const { tipo, estado } = req.query;
-    if (tipo !== undefined && typeof tipo !== 'string') {
-      res.status(400).json({ error: 'El filtro de tipo no es válido' });
+    const filtros = validarFiltros(req.query);
+    if ('error' in filtros) {
+      res.status(400).json({ error: filtros.error });
       return;
     }
-    if (estado !== undefined && !ESTADOS_EQUIPO.includes(estado as EstadoEquipo)) {
-      res.status(400).json({ error: `El estado debe ser uno de: ${ESTADOS_EQUIPO.join(', ')}` });
-      return;
-    }
-    res.json({
-      equipos: await listarEquipos(bd, { tipo, estado: estado as EstadoEquipo | undefined }),
-    });
+    res.json({ equipos: await listarEquipos(bd, filtros.datos) });
   });
 
-  router.get('/:id', consulta, async (req, res) => {
-    const id = leerId(req.params.id as string);
-    const equipo = id === null ? null : await buscarEquipo(bd, id);
+  router.get('/:id', consulta, conIdEquipo, async (_req, res) => {
+    const equipo = await buscarEquipo(bd, idEquipo(res));
     if (!equipo) {
       res.status(404).json(NO_EXISTE);
       return;
@@ -92,18 +100,13 @@ export function crearRutasEquipos({ bd }: { bd: ConsultaBd }): Router {
     res.status(201).json({ equipo: resultado.equipo });
   });
 
-  router.patch('/:id', cambio, async (req, res) => {
-    const id = leerId(req.params.id as string);
-    if (id === null) {
-      res.status(404).json(NO_EXISTE);
-      return;
-    }
+  router.patch('/:id', cambio, conIdEquipo, async (req, res) => {
     const lectura = validarCambiosEquipo(req.body);
     if ('error' in lectura) {
       res.status(400).json({ error: lectura.error });
       return;
     }
-    const resultado = await actualizarEquipo(bd, id, lectura.datos);
+    const resultado = await actualizarEquipo(bd, idEquipo(res), lectura.datos);
     if ('equipo' in resultado) {
       res.json({ equipo: resultado.equipo });
     } else if (resultado.problema === 'no-existe') {
@@ -117,10 +120,8 @@ export function crearRutasEquipos({ bd }: { bd: ConsultaBd }): Router {
 
   // Solo se elimina un equipo sin historial (nunca prestado ni con mantenimientos).
   // Con historial se da de baja, para conservar sus registros.
-  router.delete('/:id', cambio, async (req, res) => {
-    const id = leerId(req.params.id as string);
-    const resultado =
-      id === null ? 'no-existe' : await eliminarEquipo(bd, id, usuarioActual(res).id);
+  router.delete('/:id', cambio, conIdEquipo, async (_req, res) => {
+    const resultado = await eliminarEquipo(bd, idEquipo(res), usuarioActual(res).id);
     if (resultado === 'no-existe') {
       res.status(404).json(NO_EXISTE);
     } else if (resultado === 'con-historial') {
@@ -132,18 +133,13 @@ export function crearRutasEquipos({ bd }: { bd: ConsultaBd }): Router {
     }
   });
 
-  router.post('/:id/baja', cambio, async (req, res) => {
-    const id = leerId(req.params.id as string);
-    if (id === null) {
-      res.status(404).json(NO_EXISTE);
-      return;
-    }
+  router.post('/:id/baja', cambio, conIdEquipo, async (req, res) => {
     const motivo = validarMotivoBaja(req.body);
     if ('error' in motivo) {
       res.status(400).json({ error: motivo.error });
       return;
     }
-    const resultado = await darDeBajaEquipo(bd, id, usuarioActual(res).id, motivo.datos);
+    const resultado = await darDeBajaEquipo(bd, idEquipo(res), usuarioActual(res).id, motivo.datos);
     if ('equipo' in resultado) {
       res.json({ equipo: resultado.equipo });
     } else if (resultado.problema === 'no-existe') {
