@@ -257,7 +257,7 @@ La cookie queda vencida (año 1970) y el navegador la borra. **12. `GET /yo` des
 npm test
 ```
 
-104 pruebas del servidor (7 que ya existían, 69 del login y el registro y 28 del inventario de equipos, sección 13). Cada archivo y lo que protege:
+121 pruebas del servidor (7 que ya existían, 73 del login y el registro y 41 del inventario de equipos, sección 13). Cada archivo y lo que protege:
 
 | Archivo | Qué comprueba |
 |---------|---------------|
@@ -272,6 +272,8 @@ npm test
 | `errores.test.ts` | `mensajeDe`, `ErrorDeBd` (conserva `code` y `constraint`) y `conErroresDeBd` |
 | `salud.test.ts` | `/api/salud` responde solo `servidor` y `bd`, y 503 si la base cae |
 | `semilla.test.ts` | Tres cuentas, repetible, cada una con su propia contraseña, se niega a repetirlas |
+| `equipos/equipos.test.ts` | Inventario de equipos por HTTP: permisos, crear, editar, eliminar, dar de baja y auditoría (sección 13) |
+| `equipos/validacion.test.ts` | `validarEquipoNuevo`, `validarCambiosEquipo` y `validarMotivoBaja` con valores sueltos, sin servidor (sección 13) |
 
 **Las pruebas no dejan datos:** cada archivo crea cuentas con una etiqueta propia y las borra al terminar (hay una comprobación de que no quedan filas `prueba-%`). Las rutas que prueban `exigirRol` viven solo en las pruebas, en una mini aplicación; el servidor real no tiene rutas de demostración.
 
@@ -391,3 +393,5 @@ El estado se muestra con texto y un símbolo además del color, y las ventanas u
 
 ### Pruebas
 `servidor/pruebas/equipos/equipos.test.ts` (28 pruebas): permisos de cada rol en cada ruta (incluido el administrador con contraseña temporal), crear con datos válidos e inválidos, duplicados, editar, eliminar con y sin historial, baja con motivo, repetida y de un equipo prestado, el contador de préstamos y de historial, y que la auditoría guarde lo esperado.
+
+`servidor/pruebas/equipos/validacion.test.ts` (13 pruebas): la validación de los cuerpos, escrita con zod igual que la de cuentas, con valores sueltos: tipo obligatorio, número entero, serie y frecuencia que aceptan `null`, fechas que existen de verdad (el 2026-02-30 no), el orden de las fechas, una edición sin cambios y el motivo de la baja. La función `leer` y el tipo `Lectura`, que usan las dos validaciones, viven en `servidor/src/validacion.ts`.
