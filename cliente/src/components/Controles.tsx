@@ -63,6 +63,9 @@ export function Campo({
   requerido = false,
   ayuda,
   maxLength,
+  min,
+  max,
+  lista,
 }: {
   etiqueta: string;
   tipo: 'text' | 'number' | 'date';
@@ -71,6 +74,11 @@ export function Campo({
   requerido?: boolean;
   ayuda?: string;
   maxLength?: number;
+  // Para fechas: la primera y la última que se pueden elegir ("AAAA-MM-DD").
+  min?: string;
+  max?: string;
+  // id de un <datalist> con sugerencias para escribir.
+  lista?: string;
 }) {
   return (
     <Etiqueta etiqueta={etiqueta} ayuda={ayuda}>
@@ -79,7 +87,9 @@ export function Campo({
         value={valor}
         onChange={(evento) => alCambiar(evento.target.value)}
         required={requerido}
-        min={tipo === 'number' ? 1 : undefined}
+        min={tipo === 'number' ? 1 : min}
+        max={max}
+        list={lista}
         step={tipo === 'number' ? 1 : undefined}
         maxLength={maxLength}
         className={`${CLASE_ENTRADA} font-normal`}
@@ -124,13 +134,15 @@ export function AreaTexto({
   placeholder,
   ayuda,
   maxLength,
+  requerido = true,
 }: {
   etiqueta: string;
   valor: string;
   alCambiar: (valor: string) => void;
   placeholder: string;
-  ayuda: string;
+  ayuda?: string;
   maxLength: number;
+  requerido?: boolean;
 }) {
   return (
     <Etiqueta etiqueta={etiqueta} ayuda={ayuda}>
@@ -139,7 +151,7 @@ export function AreaTexto({
         onChange={(evento) => alCambiar(evento.target.value)}
         placeholder={placeholder}
         maxLength={maxLength}
-        required
+        required={requerido}
         rows={3}
         className={`${CLASE_ENTRADA} resize-y py-2.5 font-normal`}
       />
@@ -148,6 +160,24 @@ export function AreaTexto({
 }
 
 // role="alert" hace que los lectores de pantalla anuncien el error al aparecer.
+// El error de una carga con su botón para volver a intentarlo.
+export function ErrorConReintento({
+  mensaje,
+  reintentar,
+}: {
+  mensaje: string;
+  reintentar: () => Promise<void>;
+}) {
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <Alerta mensaje={mensaje} />
+      <Boton variante="texto" onClick={() => void reintentar()}>
+        Reintentar
+      </Boton>
+    </div>
+  );
+}
+
 export function Alerta({ mensaje }: { mensaje: string | null }) {
   if (mensaje === null) return null;
   return (

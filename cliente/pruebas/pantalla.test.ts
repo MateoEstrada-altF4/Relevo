@@ -19,16 +19,16 @@ describe('pantallaPara', () => {
     assert.equal(pantallaPara({ estado: 'sin-sesion' }).nombre, 'login');
   });
 
-  test('cada rol tiene su pantalla', () => {
-    assert.equal(pantallaPara(activa('administrador')).nombre, 'equipos');
-    assert.equal(pantallaPara(activa('encargado')).nombre, 'inventario');
-    assert.equal(pantallaPara(activa('usuario')).nombre, 'estado');
+  test('con sesión vigente, cada rol entra a la aplicación (las rutas deciden la pantalla)', () => {
+    for (const rol of ['administrador', 'encargado', 'usuario'] as const) {
+      assert.equal(pantallaPara(activa(rol)).nombre, 'con-sesion', rol);
+    }
   });
 
   test('las pantallas con sesión traen su usuario, para dibujarse sin volver a preguntar', () => {
     const sesion = activa('encargado');
     assert.deepEqual(pantallaPara(sesion), {
-      nombre: 'inventario',
+      nombre: 'con-sesion',
       usuario: { id: 1, nombre: 'Prueba', email: 'prueba@relevo.test', rol: 'encargado' },
     });
   });

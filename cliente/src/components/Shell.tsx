@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
+import { NavLink } from 'react-router';
 import { Icono, Logo } from './Iconos.tsx';
+import { SECCIONES } from '../navegacion.ts';
 import { useSalir } from '../useSalir.ts';
 import { useSalud } from '../useSalud.ts';
 import { NOMBRE_ROL } from '../useSesion.ts';
@@ -14,17 +16,15 @@ function iniciales(nombre: string): string {
     .join('');
 }
 
-// Estructura de las pantallas con sesión: barra lateral con el logo, la navegación y la
-// cuenta, y el contenido a la derecha. Hoy la navegación solo tiene una sección; las demás
-// (préstamos, avisos, cuentas...) se agregan cuando existan sus pantallas.
+// Estructura de las pantallas con sesión: barra lateral con el logo, las secciones del rol y
+// la cuenta, y el contenido a la derecha. NavLink marca la sección de la dirección actual
+// (también en sus subpáginas, como /prestamos/12) y le pone aria-current="page".
 export default function Shell({
   usuario,
-  seccion,
   cerrarSesion,
   children,
 }: {
   usuario: UsuarioSesion;
-  seccion: string;
   cerrarSesion: () => Promise<string | null>;
   children: ReactNode;
 }) {
@@ -38,15 +38,21 @@ export default function Shell({
         </div>
         <nav aria-label="Principal">
           <ul className="m-0 list-none p-0">
-            <li>
-              <span
-                aria-current="page"
-                className="flex min-h-[50px] items-center gap-3 border-b border-rl-linea bg-acento px-5 text-[14.5px] font-semibold text-white"
-              >
-                <Icono nombre="equipos" />
-                {seccion}
-              </span>
-            </li>
+            {SECCIONES[usuario.rol].map((seccion) => (
+              <li key={seccion.ruta}>
+                <NavLink
+                  to={seccion.ruta}
+                  className={({ isActive }) =>
+                    `flex min-h-[50px] items-center gap-3 border-b border-rl-linea px-5 text-[14.5px] font-semibold ${
+                      isActive ? 'bg-acento text-white' : 'text-rl-tinta hover:bg-rl-hover'
+                    }`
+                  }
+                >
+                  <Icono nombre={seccion.icono} />
+                  {seccion.etiqueta}
+                </NavLink>
+              </li>
+            ))}
           </ul>
         </nav>
         <div className="mt-auto">

@@ -391,17 +391,17 @@ La regla del proyecto: **sin historial se elimina; con historial se da de baja**
 - **Dar de baja** exige un **motivo** (no puede ser solo espacios). Pone el estado `de_baja` con su fecha y anota `baja_equipo` en la auditoría con el motivo y quién lo hizo. El historial se conserva. Un equipo `prestado` no se da de baja (409): primero se registra la devolución.
 
 ### La pantalla
-Sigue el boceto del proyecto (carpeta *Relevo-mockups*): barra lateral con el logo, la navegación y la cuenta, las tipografías Archivo, Instrument Sans e IBM Plex Mono, y un color de acento por rol (administrador teal, encargado índigo). Hoy la barra tiene una sola sección; Préstamos, Avisos, Cuentas y las demás se agregan cuando existan sus pantallas. El usuario conserva la pantalla de antes, porque no consulta el inventario.
+Sigue el boceto del proyecto (carpeta *Relevo-mockups*): barra lateral con el logo, la navegación y la cuenta, las tipografías Archivo, Instrument Sans e IBM Plex Mono, y un color de acento por rol (administrador teal, encargado índigo). La barra muestra las secciones del rol (ver la sección 14); Avisos, Cuentas y las demás se agregan cuando existan sus pantallas. El usuario conserva la pantalla de antes, porque no consulta el inventario.
 
-- **Administrador, Equipos:** tabla con búsqueda, estado, próximo mantenimiento y número de préstamos. En cada fila se ofrece **solo la acción que cabe**: *Eliminar* si no tiene historial, *Dar de baja* si lo tiene, y ninguna si está prestado (primero se devuelve) o ya de baja. Para eso cada equipo trae del servidor su número de **préstamos** y si **tieneHistorial** (préstamos o mantenimientos). Es solo comodidad de la pantalla: el servidor aplica la misma regla. *Nuevo equipo* y *Editar* abren una página con una **vista previa de la tarjeta**; *Dar de baja* y *Eliminar* abren una ventana emergente con el motivo obligatorio o la confirmación.
+- **Administrador, Equipos:** tabla con búsqueda, estado, quién lo tiene (*Con*, desde el Issue #8), próximo mantenimiento y número de préstamos. En cada fila se ofrece **solo la acción que cabe**: *Eliminar* si no tiene historial, *Dar de baja* si lo tiene, y ninguna si está prestado (primero se devuelve) o ya de baja. Para eso cada equipo trae del servidor su número de **préstamos** y si **tieneHistorial** (préstamos o mantenimientos). Es solo comodidad de la pantalla: el servidor aplica la misma regla. *Nuevo equipo* y *Editar* abren una página con una **vista previa de la tarjeta**; *Dar de baja* y *Eliminar* abren una ventana emergente con el motivo obligatorio o la confirmación.
 - **Encargado, Inventario:** solo lectura. Una tarjeta por equipo, filtros por tipo con su cantidad («Laptop · 5», sin plural: los tipos vienen de la base y una regla de plurales fallaría con los nuevos) y búsqueda.
-- **Cómo está organizado:** qué pantalla se ve lo decide `pantallaPara(sesion)` (`pantalla.ts`), qué acción ofrece cada fila lo decide `accionDe(equipo)` (`acciones.ts`), y todas las llamadas al servidor pasan por `pedir()` (`api.ts`). Las piezas reutilizables viven en `components/`.
-- **Fuera de este issue:** la columna *Con* (quién tiene el equipo) depende de crear préstamos, y la ficha del equipo del mantenimiento.
+- **Cómo está organizado:** qué se ve sin sesión lo decide `pantallaPara(sesion)` (`pantalla.ts`) y, con sesión, la dirección (sección 14), qué acción ofrece cada fila lo decide `accionDe(equipo)` (`acciones.ts`), y todas las llamadas al servidor pasan por `pedir()` (`api.ts`). Las piezas reutilizables viven en `components/`.
+- **Fuera de este issue:** la ficha del equipo, que depende del mantenimiento.
 
 El estado se muestra con texto y un símbolo además del color, y las ventanas usan el `<dialog>` del navegador, que deja el foco dentro y se cierra con Escape.
 
 ### Pruebas
-`servidor/pruebas/equipos/equipos.test.ts` (31 pruebas): permisos de cada rol en cada ruta (incluido el administrador con contraseña temporal), crear con datos válidos e inválidos, duplicados, dos altas a la vez sin número, editar (también a un tipo que no existe), eliminar con y sin historial, que el número de un equipo eliminado vuelve a usarse, baja con motivo, repetida y de un equipo prestado, el contador de préstamos y de historial, y que la auditoría guarde lo esperado.
+`servidor/pruebas/equipos/equipos.test.ts` (32 pruebas): permisos de cada rol en cada ruta (incluido el administrador con contraseña temporal), crear con datos válidos e inválidos, duplicados, dos altas a la vez sin número, editar (también a un tipo que no existe), eliminar con y sin historial, que el número de un equipo eliminado vuelve a usarse, baja con motivo, repetida y de un equipo prestado, el contador de préstamos y de historial, que la auditoría guarde lo esperado y que *Con* sea la persona del préstamo abierto.
 
 `servidor/pruebas/equipos/datos.test.ts` (2 pruebas): el reintento del número automático con una base falsa, para que el choque ocurra siempre y no solo cuando dos peticiones coinciden por casualidad; y que un número escrito por la persona no se reintenta.
 
@@ -410,3 +410,62 @@ El estado se muestra con texto y un símbolo además del color, y las ventanas u
 `cliente/pruebas/` (15 pruebas, con `node --test`, sin navegador): `pantallaPara` para cada sesión y rol, `accionDe` para cada estado, `etiquetaDeTipo`, `resumen` y `pedir()` con un `fetch` falso (JSON, 204, errores, sin red y un 200 que no es JSON, que no debe romper la pantalla).
 
 `App` dibuja la pantalla con un `switch` exhaustivo: el `default` asigna la pantalla a una variable `never`, así que si se agrega una pantalla nueva y se olvida dibujarla, TypeScript lo marca al compilar en vez de mostrar una página vacía.
+
+## 14. Préstamos (`/api/prestamos`)
+
+Issue #8. Todas las rutas pasan por `autenticar` (401 con `codigo: 'SIN_SESION'`), `exigirPasswordVigente` (403) y el rol: el **encargado** y el **administrador** registran, consultan y corrigen; el usuario no entra (403).
+
+| Ruta | Respuesta |
+|------|-----------|
+| `GET /api/prestamos` | 200 con la lista: abiertos primero (del que vence antes al que vence después), luego devueltos |
+| `GET /api/prestamos/:id` | 200 · 404 (también si el id no es un número) |
+| `POST /api/prestamos` | 201 · 400 · 409 |
+| `PATCH /api/prestamos/:id` | 200 · 400 · 404 · 409 (ya devuelto) |
+| `GET /api/personas` | 200 con los nombres que ya recibieron equipo, para sugerirlos |
+
+### Registrar
+El cuerpo lleva `equipoId`, `persona` (el nombre de quien recibe), `fechaSalida`, `fechaPrevista` y una `nota` opcional.
+
+- **Quien recibe es una `persona`, no una cuenta.** Si el nombre ya existe, sin importar mayúsculas ni espacios repetidos, se reutiliza; si no, se crea. Así «ana  pérez» y «Ana Pérez» son la misma persona.
+- **La salida puede ser de hoy o de los 7 días anteriores**, para anotar tarde un préstamo que ya ocurrió. El servidor no sabe en qué zona horaria está quien registra, así que acepta un día de margen a cada lado; el formulario limita la ventana exacta con la fecha local.
+- **La fecha prevista es posterior a la salida.** Lo avisa el formulario, lo comprueba el servidor y lo impone la base (`prestamo_fechas_ck`).
+- **La salida no puede ser anterior a la última devolución del equipo.** El índice «un equipo, un préstamo abierto» solo protege los préstamos *abiertos*; sin esta regla, anotar tarde podría dejar un historial que diga que el equipo estuvo con dos personas a la vez (409: «Este equipo se devolvió el 3 dic 2026: la salida no puede ser anterior»).
+- **Un equipo que no existe responde 400** (el dato inválido viene en el cuerpo, igual que un tipo inexistente al crear un equipo). Uno prestado, en mantenimiento o de baja responde **409** «El equipo ya no está disponible».
+- **Todo o nada, en una sola sentencia.** `registrarPrestamo` pasa el equipo a `prestado` solo si estaba `disponible`, crea la persona si hace falta e inserta el préstamo, todo dentro de un `WITH`. `ConsultaBd` no ofrece `BEGIN`/`COMMIT`, pero PostgreSQL ejecuta cada sentencia de forma atómica: si el equipo ya no está libre, no se crea ni la persona. Es la misma técnica que «dar de baja» en equipos.
+
+### Corregir
+Corregir es cambiar la **fecha prevista** y/o la **nota** de un préstamo **abierto** (un préstamo devuelto responde 409). Cambiar el equipo o la persona no se permite: si se registró mal, se elimina (Issue #10) y se registra de nuevo.
+
+- Si la fecha prevista cambia, la misma sentencia anota `corregir_fecha` en la auditoría con `datos = { fecha_prevista: { antes, despues } }` y el `motivo`, que es opcional. Cambiar solo la nota no se audita.
+- La nueva fecha no tiene límite hacia atrás (corregir sirve para arreglar registros); basta con que siga siendo posterior a la salida.
+
+### Navegación con direcciones (React Router)
+Desde este issue la aplicación usa **React Router**: cada pantalla tiene su dirección, así que funcionan el botón «atrás», recargar la página y los enlaces a un préstamo.
+
+| Dirección | Administrador | Encargado |
+|-----------|---------------|-----------|
+| `/` | va a `/equipos` | va a `/inventario` |
+| `/equipos` | Equipos | va a `/inventario` |
+| `/inventario` | va a `/equipos` | Inventario |
+| `/prestamos` | Lista | Lista |
+| `/prestamos/nuevo` | Registrar | Registrar |
+| `/prestamos/:id` | Detalle | Detalle |
+
+El usuario sigue viendo el estado del servidor en `/`, y cualquier otra dirección lo lleva ahí. Sin sesión, el login (o el cambio de contraseña temporal) se dibuja **sin cambiar la dirección**: al entrar, la persona llega a la página que había pedido. Las secciones de cada rol están en `cliente/src/navegacion.ts`; `App` solo crea rutas para ellas, así que la dirección de otro rol lleva al inicio. Quien decide de verdad los permisos sigue siendo el servidor.
+
+### Las pantallas
+Siguen los bocetos 07, 09, 10, 11 y 20.
+
+- **Lista:** equipo, con quién está, salida, vencimiento y estado («Quedan 3 días», «Vence hoy», «2 días tarde», «Devuelto»), calculado con la fecha **local** de quien mira. Buscador por equipo o persona sin importar mayúsculas ni acentos.
+- **Registrar:** los equipos disponibles como fichas, «Recibe» con sugerencias de los nombres existentes, fechas con su ventana permitida y una vista previa del comprobante (`PR-····` hasta guardar). El botón se desactiva mientras se envía, así que un doble clic no registra dos veces. Si alguien se adelantó con el equipo, se muestra el 409 y se recargan los disponibles.
+- **Confirmación:** justo después de registrar, el detalle muestra primero «Préstamo registrado» con el comprobante. «Ver préstamo» la quita; al recargar también se ve el detalle normal.
+- **Detalle:** número grande del equipo, responsable, fechas, nota y quién lo registró. «Corregir fecha o nota» abre una ventana con la fecha prevista, la nota y el motivo. «Registrar devolución» y «Eliminar» llegan con los Issues #11 y #10.
+
+Capturas: `docs/capturas/17-prestamos.jpg`, `18-registrar-prestamo.jpg`, `19-prestamo-registrado.jpg` y `20-detalle-prestamo.jpg`.
+
+### Pruebas
+`servidor/pruebas/prestamos/validacion.test.ts` (14 pruebas): el nombre normalizado, la ventana de la salida con su margen, el orden de las fechas, fechas que no existen, el equipo, los largos máximos, la corrección (sin nada que corregir, vaciar la nota, sin límite hacia atrás) y el id de la URL.
+
+`servidor/pruebas/prestamos/prestamos.test.ts` (17 pruebas, con la base real): permisos de cada rol, registrar (persona nueva y reutilizada con otras mayúsculas, equipo prestado, en mantenimiento, de baja o inexistente sin dejar rastro, la regla de la última devolución), consultar (lista, detalle, 404) y corregir (una sola fila de auditoría con antes y después, sin rastro si la fecha no cambia o solo cambia la nota, 400 con fechas al revés, 409 si ya se devolvió).
+
+`cliente/pruebas/` (17 pruebas nuevas): la fecha local frente a la UTC, sumar y restar días cruzando meses y años, el estado y su texto en singular y plural, la búsqueda sin acentos, el número del comprobante, la ventana del formulario y la navegación de cada rol.

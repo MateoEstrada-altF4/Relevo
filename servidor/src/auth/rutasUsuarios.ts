@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { ConsultaBd } from '../bd.ts';
 import { hashearPassword } from './contrasenas.ts';
-import { autenticar, exigirPasswordVigente, exigirRol, usuarioActual } from './middleware.ts';
+import { exigirCuentaLista, exigirRol, usuarioActual } from './middleware.ts';
 import { crearUsuario } from './usuarios.ts';
 import { validarNuevoUsuario } from './validacion.ts';
 
@@ -10,7 +10,7 @@ import { validarNuevoUsuario } from './validacion.ts';
 // 3) exigirRol: ¿tu rol alcanza? (403). La lógica de la ruta solo corre si las tres pasan.
 export function crearRutasUsuarios({ bd }: { bd: ConsultaBd }): Router {
   const router = Router();
-  router.use(autenticar(bd), exigirPasswordVigente, exigirRol('administrador'));
+  router.use(exigirCuentaLista(bd), exigirRol('administrador'));
 
   // Registro de una cuenta nueva. La crea el administrador con una contraseña temporal;
   // quien la recibe debe cambiarla al entrar por primera vez.

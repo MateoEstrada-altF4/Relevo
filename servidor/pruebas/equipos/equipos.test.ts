@@ -27,8 +27,9 @@ interface CuerpoEquipo {
     dadoDeBajaEn: string | null;
     prestamos: number;
     tieneHistorial: boolean;
+    con: string | null;
   };
-  equipos?: { id: number; tipo: string; estado: string; prestamos: number }[];
+  equipos?: { id: number; tipo: string; estado: string; prestamos: number; con: string | null }[];
   tipos?: string[];
   error?: string;
   codigo?: string;
@@ -107,10 +108,12 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
   }
 
   // Un equipo con préstamo: cerrado (historial) o abierto (y el equipo pasa a "prestado").
-  async function prestar(equipoId: number, abierto: boolean) {
+  // Devuelve el nombre de la persona que lo recibió.
+  async function prestar(equipoId: number, abierto: boolean): Promise<string> {
+    const nombre = `Persona prueba equipos ${randomUUID().slice(0, 8)}`;
     const persona = await pool.query<{ id: number }>(
       `insert into persona (nombre) values ($1) returning id`,
-      [`Persona prueba equipos ${randomUUID().slice(0, 8)}`],
+      [nombre],
     );
     const admin = await pool.query<{ id: number }>(
       `select id from usuario where email like $1 limit 1`,
@@ -126,6 +129,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
     );
     if (abierto)
       await pool.query(`update equipo set estado = 'prestado' where id = $1`, [equipoId]);
+    return nombre;
   }
 
   describe('permisos por rol', () => {
@@ -186,6 +190,21 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
   });
 
   describe('consultar', () => {
+    test('"con" es quien tiene el equipo: solo con un préstamo abierto', async () => {
+      const prestado = await crear();
+      const nombre = await prestar(prestado, true);
+      const devuelto = await crear();
+      await prestar(devuelto, false);
+      const libre = await crear();
+      const con = async (id: number) =>
+        (await pedir('GET', `/api/equipos/${id}`, cookies.encargado)).cuerpo?.equipo?.con;
+      assert.equal(await con(prestado), nombre);
+      assert.equal(await con(devuelto), null);
+      assert.equal(await con(libre), null);
+      const lista = await pedir('GET', '/api/equipos', cookies.administrador);
+      assert.equal(lista.cuerpo?.equipos?.find((e) => e.id === prestado)?.con, nombre);
+    });
+
     test('los tipos son los del catálogo', async () => {
       const r = await pedir('GET', '/api/equipos/tipos', cookies.administrador);
       assert.equal(r.estado, 200);
@@ -283,6 +302,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
           dadoDeBajaEn: null,
           prestamos: 0,
           tieneHistorial: false,
+          con: null,
         },
       );
     });

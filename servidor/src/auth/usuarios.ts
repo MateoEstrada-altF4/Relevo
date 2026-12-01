@@ -1,4 +1,5 @@
 import type { ConsultaBd } from '../bd.ts';
+import { codigoDe, VIOLACION_UNICA } from '../errores.ts';
 
 export const ROLES = ['encargado', 'administrador', 'usuario'] as const;
 export type Rol = (typeof ROLES)[number];
@@ -98,7 +99,7 @@ export async function crearUsuario(
     );
     return { id: rows[0].id, nombre: datos.nombre, email: datos.email, rol: datos.rol };
   } catch (error) {
-    if ((error as { code?: string }).code === '23505') return null;
+    if (codigoDe(error) === VIOLACION_UNICA) return null;
     throw error;
   }
 }

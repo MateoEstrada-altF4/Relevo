@@ -124,11 +124,3 @@ export function validarMotivoBaja(cuerpo: unknown): Lectura<string> {
 export function validarFiltros(consulta: unknown): Lectura<FiltrosEquipos> {
   return leer(esquemaFiltros, consulta);
 }
-
-// El id de la URL debe ser un entero positivo que quepa en la columna; si no, ese equipo no
-// puede existir. Devuelve null en ese caso.
-export function leerIdEquipo(texto: string): number | null {
-  if (!/^\d+$/.test(texto)) return null;
-  const id = Number(texto);
-  return id > 0 && id <= MAX_ENTERO_BD ? id : null;
-}

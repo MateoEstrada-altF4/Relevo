@@ -8,7 +8,14 @@ const TRAZOS = {
       <path d="M3 8l9 5 9-5M12 13v8" />
     </>
   ),
+  prestamos: (
+    <>
+      <path d="M6 3h9l3 3v15H6z" />
+      <path d="M9 11h6M9 15h6M9 7h3" />
+    </>
+  ),
   mas: <path d="M12 5v14M5 12h14" />,
+  lapiz: <path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" />,
   lupa: (
     <>
       <circle cx="11" cy="11" r="7" />

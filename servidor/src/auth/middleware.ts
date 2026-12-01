@@ -71,6 +71,12 @@ export function exigirRol(...roles: Rol[]): RequestHandler {
   };
 }
 
+// La cadena que abre casi toda la API: quién eres (401) y si ya cambiaste la contraseña
+// temporal (403). El rol va aparte, después, porque cada ruta pide el suyo.
+export function exigirCuentaLista(bd: ConsultaBd): RequestHandler[] {
+  return [autenticar(bd), exigirPasswordVigente];
+}
+
 // Mientras la cuenta use su contraseña temporal, no puede usar el resto de la API.
 export const exigirPasswordVigente: RequestHandler = (_req, res, next) => {
   if (usuarioActual(res).debeCambiarPassword) {

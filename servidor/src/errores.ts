@@ -28,6 +28,16 @@ export class ErrorDeBd extends Error {
   }
 }
 
+// Códigos de error de PostgreSQL que el servidor traduce a respuestas propias.
+export const VIOLACION_UNICA = '23505';
+export const VIOLACION_CHECK = '23514';
+export const VIOLACION_LLAVE_FORANEA = '23503';
+
+// El código de PostgreSQL de un error (ErrorDeBd lo conserva), o undefined si no trae uno.
+export function codigoDe(error: unknown): string | undefined {
+  return (error as { code?: string }).code;
+}
+
 // Los errores del cuerpo de la petición que sabemos explicar, por código de estado. Para
 // responder uno nuevo basta añadir una línea aquí: el código solo se escribe una vez.
 export const MENSAJES_ERROR: Record<number, string> = {

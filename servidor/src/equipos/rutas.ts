@@ -1,7 +1,8 @@
 import { Router } from 'express';
-import type { NextFunction, Request, Response } from 'express';
-import { autenticar, exigirPasswordVigente, exigirRol, usuarioActual } from '../auth/middleware.ts';
+import type { Response } from 'express';
+import { exigirCuentaLista, exigirRol, usuarioActual } from '../auth/middleware.ts';
 import type { ConsultaBd } from '../bd.ts';
+import { conId, idDe } from '../conId.ts';
 import {
   actualizarEquipo,
   buscarEquipo,
@@ -12,7 +13,6 @@ import {
   listarTipos,
 } from './datos.ts';
 import {
-  leerIdEquipo,
   MENSAJE_ORDEN_FECHAS,
   validarCambiosEquipo,
   validarEquipoNuevo,
@@ -35,31 +35,14 @@ function responderProblema(res: Response, problema: keyof typeof MENSAJES_PROBLE
   res.status(estado).json({ error: MENSAJES_PROBLEMA[problema] });
 }
 
-// Lee el :id de la URL una sola vez para todas las rutas que lo llevan. Si no es un id posible,
-// ese equipo no existe (404). Va DESPUÉS de revisar el rol, para que quien no tiene permiso
-// reciba 403 sin importar qué id escribió.
-function conIdEquipo(req: Request, res: Response, next: NextFunction) {
-  const id = leerIdEquipo(req.params.id as string);
-  if (id === null) {
-    res.status(404).json(NO_EXISTE);
-    return;
-  }
-  res.locals.equipoId = id;
-  next();
-}
-
-function idEquipo(res: Response): number {
-  const id = res.locals.equipoId as number | undefined;
-  if (id === undefined) throw new Error('idEquipo() se usó sin pasar antes por conIdEquipo');
-  return id;
-}
+const conIdEquipo = conId(NO_EXISTE);
 
 // Inventario de equipos. Todas las rutas pasan por: autenticar (401), exigirPasswordVigente
 // (403) y un rol. Consultar es del encargado y el administrador; cambiar el inventario
 // (crear, editar, eliminar, dar de baja) es solo del administrador.
 export function crearRutasEquipos({ bd }: { bd: ConsultaBd }): Router {
   const router = Router();
-  router.use(autenticar(bd), exigirPasswordVigente);
+  router.use(exigirCuentaLista(bd));
   const consulta = exigirRol('encargado', 'administrador');
   const cambio = exigirRol('administrador');
 
@@ -78,7 +61,7 @@ export function crearRutasEquipos({ bd }: { bd: ConsultaBd }): Router {
   });
 
   router.get('/:id', consulta, conIdEquipo, async (_req, res) => {
-    const equipo = await buscarEquipo(bd, idEquipo(res));
+    const equipo = await buscarEquipo(bd, idDe(res));
     if (!equipo) {
       res.status(404).json(NO_EXISTE);
       return;
@@ -106,7 +89,7 @@ export function crearRutasEquipos({ bd }: { bd: ConsultaBd }): Router {
       res.status(400).json({ error: lectura.error });
       return;
     }
-    const resultado = await actualizarEquipo(bd, idEquipo(res), lectura.datos);
+    const resultado = await actualizarEquipo(bd, idDe(res), lectura.datos);
     if ('equipo' in resultado) {
       res.json({ equipo: resultado.equipo });
     } else if (resultado.problema === 'no-existe') {
@@ -121,7 +104,7 @@ export function crearRutasEquipos({ bd }: { bd: ConsultaBd }): Router {
   // Solo se elimina un equipo sin historial (nunca prestado ni con mantenimientos).
   // Con historial se da de baja, para conservar sus registros.
   router.delete('/:id', cambio, conIdEquipo, async (_req, res) => {
-    const resultado = await eliminarEquipo(bd, idEquipo(res), usuarioActual(res).id);
+    const resultado = await eliminarEquipo(bd, idDe(res), usuarioActual(res).id);
     if (resultado === 'no-existe') {
       res.status(404).json(NO_EXISTE);
     } else if (resultado === 'con-historial') {
@@ -139,7 +122,7 @@ export function crearRutasEquipos({ bd }: { bd: ConsultaBd }): Router {
       res.status(400).json({ error: motivo.error });
       return;
     }
-    const resultado = await darDeBajaEquipo(bd, idEquipo(res), usuarioActual(res).id, motivo.datos);
+    const resultado = await darDeBajaEquipo(bd, idDe(res), usuarioActual(res).id, motivo.datos);
     if ('equipo' in resultado) {
       res.json({ equipo: resultado.equipo });
     } else if (resultado.problema === 'no-existe') {
