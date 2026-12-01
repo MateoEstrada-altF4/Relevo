@@ -109,7 +109,7 @@ function Detalle({ id }: { id: string }) {
             {dosCifras(prestamo.equipo.numero)}
           </p>
           <p
-            className={`m-0 px-4 py-3 ${estado.tipo === 'tarde' ? 'bg-[#ff8257]' : 'bg-rl-celeste'}`}
+            className={`m-0 px-4 py-3 ${estado.tipo === 'tarde' ? 'bg-rl-aviso' : 'bg-rl-celeste'}`}
           >
             <strong className="block">{prestamo.persona}</strong>
             <span className="text-[13.5px]">{textoEstado(estado)}</span>

@@ -8,7 +8,7 @@ import { Icono } from './Iconos.tsx';
 // esperado (boceto 08, "acaba de salir"). Por defecto queda como siempre.
 const CABECERA = {
   normal: 'px-6 pt-6 sm:px-7 sm:pt-7',
-  aviso: 'bg-[#ff8257] px-6 py-5 sm:px-7',
+  aviso: 'bg-rl-aviso px-6 py-5 sm:px-7',
 } as const;
 
 export default function Modal({
