@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { accionDe } from './acciones.ts';
 import Buscador from './components/Buscador.tsx';
-import { Alerta, Boton, Titulo } from './components/Controles.tsx';
+import { Boton, ErrorConReintento, Titulo } from './components/Controles.tsx';
 import { DialogoBaja, DialogoEliminar } from './components/Dialogos.tsx';
 import FormularioEquipo from './FormularioEquipo.tsx';
 import { dosCifras, fechaCorta, nombreDe } from './formato.ts';
@@ -79,12 +79,7 @@ export default function Equipos() {
       {carga.estado === 'cargando' && <p className="m-0 text-rl-suave">Cargando el inventario…</p>}
 
       {carga.estado === 'error' && (
-        <div className="flex flex-col items-start gap-2">
-          <Alerta mensaje={carga.mensaje} />
-          <Boton variante="texto" onClick={() => void recargar()}>
-            Reintentar
-          </Boton>
-        </div>
+        <ErrorConReintento mensaje={carga.mensaje} reintentar={recargar} />
       )}
 
       {carga.estado === 'listo' && (

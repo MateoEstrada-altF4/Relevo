@@ -2,9 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { pedir } from './api.ts';
-import type { Respuesta } from './api.ts';
 import Comprobante from './components/Comprobante.tsx';
-import { Alerta, Boton, Titulo } from './components/Controles.tsx';
+import { Boton, ErrorConReintento, Titulo } from './components/Controles.tsx';
 import DialogoCorregir from './components/DialogoCorregir.tsx';
 import type { CorreccionPrestamo } from './components/DialogoCorregir.tsx';
 import { Icono } from './components/Iconos.tsx';
@@ -12,13 +11,9 @@ import PildoraPrestamo from './components/PildoraPrestamo.tsx';
 import { dosCifras, fechaCorta, mayusculaInicial, nombreDe } from './formato.ts';
 import { comprobante, estadoDe, hoyLocal, textoEstado } from './prestamos.ts';
 import type { Prestamo } from './prestamos.ts';
+import { useCarga } from './useCarga.ts';
 
-type Carga =
-  | { estado: 'cargando' }
-  | { estado: 'error'; mensaje: string }
-  | { estado: 'listo'; prestamo: Prestamo };
-
-function leerPrestamo(id: string, signal?: AbortSignal) {
+function leerPrestamo(id: string, signal: AbortSignal) {
   return pedir<{ prestamo: Prestamo }>(`/api/prestamos/${encodeURIComponent(id)}`, { signal });
 }
 
@@ -46,24 +41,9 @@ function Detalle({ id }: { id: string }) {
   useEffect(() => {
     if (conMarca) void navegar(ubicacion.pathname, { replace: true, state: null });
   }, [conMarca, navegar, ubicacion.pathname]);
-  const [carga, setCarga] = useState<Carga>({ estado: 'cargando' });
+  const leer = useCallback((signal: AbortSignal) => leerPrestamo(id, signal), [id]);
+  const { carga, recargar, poner } = useCarga(leer);
   const [corrigiendo, setCorrigiendo] = useState(false);
-
-  const aplicar = useCallback((respuesta: Respuesta<{ prestamo: Prestamo }>) => {
-    setCarga(
-      respuesta.ok
-        ? { estado: 'listo', prestamo: respuesta.datos.prestamo }
-        : { estado: 'error', mensaje: respuesta.error },
-    );
-  }, []);
-
-  useEffect(() => {
-    const control = new AbortController();
-    void leerPrestamo(id, control.signal).then((respuesta) => {
-      if (!control.signal.aborted) aplicar(respuesta);
-    });
-    return () => control.abort();
-  }, [id, aplicar]);
 
   async function corregir(cambios: CorreccionPrestamo): Promise<string | null> {
     const respuesta = await pedir<{ prestamo: Prestamo }>(`/api/prestamos/${id}`, {
@@ -72,7 +52,7 @@ function Detalle({ id }: { id: string }) {
     });
     if (!respuesta.ok) return respuesta.error;
     setCorrigiendo(false);
-    aplicar(respuesta);
+    poner(respuesta.datos);
     return null;
   }
 
@@ -102,17 +82,12 @@ function Detalle({ id }: { id: string }) {
           {volver}
           <Titulo>Préstamo</Titulo>
         </header>
-        <div className="flex flex-col items-start gap-2">
-          <Alerta mensaje={carga.mensaje} />
-          <Boton variante="texto" onClick={() => void leerPrestamo(id).then(aplicar)}>
-            Reintentar
-          </Boton>
-        </div>
+        <ErrorConReintento mensaje={carga.mensaje} reintentar={recargar} />
       </>
     );
   }
 
-  const { prestamo } = carga;
+  const { prestamo } = carga.datos;
   const estado = estadoDe(prestamo, hoyLocal());
   const abierto = prestamo.fechaDevolucion === null;
 

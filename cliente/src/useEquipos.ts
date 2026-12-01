@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback } from 'react';
 import { pedir } from './api.ts';
 import type { Respuesta } from './api.ts';
+import { useCarga } from './useCarga.ts';
 
 export type EstadoEquipo = 'disponible' | 'prestado' | 'en_mantenimiento' | 'de_baja';
 
@@ -37,15 +38,13 @@ export interface CuerpoEquipo {
 export const LARGO_MAX_SERIE = 50;
 export const LARGO_MAX_MOTIVO = 500;
 
-type Carga = { estado: 'cargando' } | { estado: 'error'; mensaje: string } | { estado: 'listo' };
-
 interface Inventario {
   equipos: Equipo[];
   tipos: string[];
 }
 
 // Pide al servidor la lista de equipos y el catálogo de tipos, a la vez.
-async function leerInventario(signal?: AbortSignal): Promise<Respuesta<Inventario>> {
+async function leerInventario(signal: AbortSignal): Promise<Respuesta<Inventario>> {
   const [equipos, tipos] = await Promise.all([
     pedir<{ equipos: Equipo[] }>('/api/equipos', { signal }),
     pedir<{ tipos: string[] }>('/api/equipos/tipos', { signal }),
@@ -58,32 +57,9 @@ async function leerInventario(signal?: AbortSignal): Promise<Respuesta<Inventari
 // Maneja el inventario del servidor. Cada acción devuelve null si salió bien, o el mensaje de
 // error para mostrarlo; después de un cambio, la lista se vuelve a pedir al servidor.
 export function useEquipos() {
-  const [carga, setCarga] = useState<Carga>({ estado: 'cargando' });
-  const [equipos, setEquipos] = useState<Equipo[]>([]);
-  const [tipos, setTipos] = useState<string[]>([]);
-
-  const aplicar = useCallback((respuesta: Respuesta<Inventario>) => {
-    if (!respuesta.ok) {
-      setCarga({ estado: 'error', mensaje: respuesta.error });
-      return;
-    }
-    setEquipos(respuesta.datos.equipos);
-    setTipos(respuesta.datos.tipos);
-    setCarga({ estado: 'listo' });
-  }, []);
-
-  // Al abrir la pantalla se pide el inventario; si se cierra antes de que llegue, se descarta.
-  useEffect(() => {
-    const control = new AbortController();
-    void leerInventario(control.signal).then((respuesta) => {
-      if (!control.signal.aborted) aplicar(respuesta);
-    });
-    return () => control.abort();
-  }, [aplicar]);
-
-  const cargar = useCallback(async () => {
-    aplicar(await leerInventario());
-  }, [aplicar]);
+  const { carga, recargar: cargar } = useCarga(leerInventario);
+  const equipos = carga.estado === 'listo' ? carga.datos.equipos : [];
+  const tipos = carga.estado === 'listo' ? carga.datos.tipos : [];
 
   // Envía un cambio y, si el servidor lo acepta, recarga la lista.
   const enviar = useCallback(

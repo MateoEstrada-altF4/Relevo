@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import Buscador from './components/Buscador.tsx';
-import { Alerta, Boton, Titulo } from './components/Controles.tsx';
+import { ErrorConReintento, Titulo } from './components/Controles.tsx';
 import { Icono } from './components/Iconos.tsx';
 import PildoraPrestamo from './components/PildoraPrestamo.tsx';
 import { fechaCorta, nombreDe } from './formato.ts';
@@ -35,12 +35,7 @@ export default function Prestamos() {
       {carga.estado === 'cargando' && <p className="m-0 text-rl-suave">Cargando los préstamos…</p>}
 
       {carga.estado === 'error' && (
-        <div className="flex flex-col items-start gap-2">
-          <Alerta mensaje={carga.mensaje} />
-          <Boton variante="texto" onClick={() => void recargar()}>
-            Reintentar
-          </Boton>
-        </div>
+        <ErrorConReintento mensaje={carga.mensaje} reintentar={recargar} />
       )}
 
       {carga.estado === 'listo' && (

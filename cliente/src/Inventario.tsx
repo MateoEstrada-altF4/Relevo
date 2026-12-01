@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alerta, Boton, Titulo } from './components/Controles.tsx';
+import { ErrorConReintento, Titulo } from './components/Controles.tsx';
 import Buscador from './components/Buscador.tsx';
 import { etiquetaDeTipo, nombreDe, resumen } from './formato.ts';
 import TarjetaEquipo from './components/TarjetaEquipo.tsx';
@@ -37,12 +37,7 @@ export default function Inventario() {
       {carga.estado === 'cargando' && <p className="m-0 text-rl-suave">Cargando el inventario…</p>}
 
       {carga.estado === 'error' && (
-        <div className="flex flex-col items-start gap-2">
-          <Alerta mensaje={carga.mensaje} />
-          <Boton variante="texto" onClick={() => void recargar()}>
-            Reintentar
-          </Boton>
-        </div>
+        <ErrorConReintento mensaje={carga.mensaje} reintentar={recargar} />
       )}
 
       {carga.estado === 'listo' && (

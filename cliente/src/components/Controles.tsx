@@ -160,6 +160,24 @@ export function AreaTexto({
 }
 
 // role="alert" hace que los lectores de pantalla anuncien el error al aparecer.
+// El error de una carga con su botón para volver a intentarlo.
+export function ErrorConReintento({
+  mensaje,
+  reintentar,
+}: {
+  mensaje: string;
+  reintentar: () => Promise<void>;
+}) {
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <Alerta mensaje={mensaje} />
+      <Boton variante="texto" onClick={() => void reintentar()}>
+        Reintentar
+      </Boton>
+    </div>
+  );
+}
+
 export function Alerta({ mensaje }: { mensaje: string | null }) {
   if (mensaje === null) return null;
   return (

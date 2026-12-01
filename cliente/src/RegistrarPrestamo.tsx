@@ -1,10 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { pedir } from './api.ts';
 import type { Respuesta } from './api.ts';
+import { useCarga } from './useCarga.ts';
 import Comprobante from './components/Comprobante.tsx';
-import { AreaTexto, Alerta, Boton, Campo, Titulo } from './components/Controles.tsx';
+import {
+  AreaTexto,
+  Alerta,
+  Boton,
+  Campo,
+  Titulo,
+  ErrorConReintento,
+} from './components/Controles.tsx';
 import { Icono } from './components/Iconos.tsx';
 import { dosCifras, mayusculaInicial, nombreDe } from './formato.ts';
 import { fechasIniciales, hoyLocal, sumarDias, ventanaSalida } from './prestamos.ts';
@@ -15,20 +23,23 @@ import type { UsuarioSesion } from './useSesion.ts';
 const LARGO_MAX_NOMBRE = 100;
 const LARGO_MAX_NOTA = 500;
 
-type Carga = { estado: 'cargando' } | { estado: 'error'; mensaje: string } | { estado: 'listo' };
-
 interface Opciones {
-  equipos: Respuesta<{ equipos: Equipo[] }>;
-  nombres: Respuesta<{ personas: string[] }>;
+  equipos: Equipo[];
+  personas: string[];
 }
 
-// Los equipos que se pueden prestar y los nombres que ya existen, a la vez.
-async function leerOpciones(signal?: AbortSignal): Promise<Opciones> {
+// Los equipos que se pueden prestar y los nombres que ya existen, a la vez. Sin sugerencias el
+// formulario sigue funcionando (solo se escribe el nombre completo), así que ese fallo no cuenta.
+async function leerOpciones(signal: AbortSignal): Promise<Respuesta<Opciones>> {
   const [equipos, nombres] = await Promise.all([
     pedir<{ equipos: Equipo[] }>('/api/equipos?estado=disponible', { signal }),
     pedir<{ personas: string[] }>('/api/personas', { signal }),
   ]);
-  return { equipos, nombres };
+  if (!equipos.ok) return equipos;
+  return {
+    ok: true,
+    datos: { equipos: equipos.datos.equipos, personas: nombres.ok ? nombres.datos.personas : [] },
+  };
 }
 
 // Registrar un préstamo (boceto 07). Solo se ofrecen equipos disponibles, y "Recibe" sugiere
@@ -40,9 +51,9 @@ export default function RegistrarPrestamo({ usuario }: { usuario: UsuarioSesion 
   const ventana = ventanaSalida(hoy);
   const iniciales = fechasIniciales(hoy);
 
-  const [carga, setCarga] = useState<Carga>({ estado: 'cargando' });
-  const [disponibles, setDisponibles] = useState<Equipo[]>([]);
-  const [personas, setPersonas] = useState<string[]>([]);
+  const { carga, recargar: cargar } = useCarga(leerOpciones);
+  const disponibles = carga.estado === 'listo' ? carga.datos.equipos : [];
+  const personas = carga.estado === 'listo' ? carga.datos.personas : [];
   const [equipoId, setEquipoId] = useState<number | null>(null);
   const [persona, setPersona] = useState('');
   const [salida, setSalida] = useState(iniciales.salida);
@@ -51,34 +62,7 @@ export default function RegistrarPrestamo({ usuario }: { usuario: UsuarioSesion 
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
 
-  // Aplica lo que llegó del servidor. Si el equipo elegido ya no está libre, se deselecciona.
-  const aplicar = useCallback(({ equipos, nombres }: Opciones) => {
-    if (!equipos.ok) {
-      setCarga({ estado: 'error', mensaje: equipos.error });
-      return;
-    }
-    setDisponibles(equipos.datos.equipos);
-    setEquipoId((elegido) =>
-      equipos.datos.equipos.some((equipo) => equipo.id === elegido) ? elegido : null,
-    );
-    // Sin sugerencias el formulario sigue funcionando: solo se escribe el nombre completo.
-    if (nombres.ok) setPersonas(nombres.datos.personas);
-    setCarga({ estado: 'listo' });
-  }, []);
-
-  // Al abrir la página se piden las opciones; si se cierra antes de que lleguen, se descartan.
-  useEffect(() => {
-    const control = new AbortController();
-    void leerOpciones(control.signal).then((opciones) => {
-      if (!control.signal.aborted) aplicar(opciones);
-    });
-    return () => control.abort();
-  }, [aplicar]);
-
-  const cargar = useCallback(async () => {
-    aplicar(await leerOpciones());
-  }, [aplicar]);
-
+  // Si el equipo elegido ya no está libre (otra persona se adelantó), deja de estar elegido.
   const elegido = disponibles.find((equipo) => equipo.id === equipoId) ?? null;
 
   async function enviar(evento: FormEvent) {
@@ -126,12 +110,7 @@ export default function RegistrarPrestamo({ usuario }: { usuario: UsuarioSesion 
       {carga.estado === 'cargando' && <p className="m-0 text-rl-suave">Cargando los equipos…</p>}
 
       {carga.estado === 'error' && (
-        <div className="flex flex-col items-start gap-2">
-          <Alerta mensaje={carga.mensaje} />
-          <Boton variante="texto" onClick={() => void cargar()}>
-            Reintentar
-          </Boton>
-        </div>
+        <ErrorConReintento mensaje={carga.mensaje} reintentar={cargar} />
       )}
 
       {carga.estado === 'listo' && disponibles.length === 0 && (
