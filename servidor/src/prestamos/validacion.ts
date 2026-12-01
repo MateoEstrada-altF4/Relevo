@@ -14,6 +14,7 @@ const MENSAJE_PERSONA = 'Escribe quién recibe el equipo';
 const MENSAJE_NOMBRE_LARGO = `El nombre no puede pasar de ${LARGO_MAX_NOMBRE} caracteres`;
 const MENSAJE_NOTA = `La nota no puede pasar de ${LARGO_MAX_NOTA} caracteres`;
 const MENSAJE_MOTIVO = `El motivo no puede pasar de ${LARGO_MAX_NOTA} caracteres`;
+const MENSAJE_MOTIVO_OBLIGATORIO = 'Escribe el motivo';
 
 // "AAAA-MM-DD" de una fecha que existe de verdad (rechaza el 2026-02-30).
 const fecha = z.iso.date({ error: 'Las fechas deben ser AAAA-MM-DD' });
@@ -78,6 +79,19 @@ const esquemaCorreccion = z
     'No hay nada que corregir',
   );
 
+// Eliminar un préstamo: el motivo es obligatorio porque queda en la auditoría (la base también
+// lo exige). Se recorta, y vacío o solo espacios cuenta como ausente.
+const esquemaEliminacion = z.object(
+  {
+    motivo: z
+      .string({ error: MENSAJE_MOTIVO_OBLIGATORIO })
+      .trim()
+      .min(1, MENSAJE_MOTIVO_OBLIGATORIO)
+      .max(LARGO_MAX_NOTA, MENSAJE_MOTIVO),
+  },
+  { error: MENSAJE_MOTIVO_OBLIGATORIO },
+);
+
 export type DatosPrestamoNuevo = z.infer<ReturnType<typeof esquemaPrestamoNuevo>>;
 export type CorreccionPrestamo = z.infer<typeof esquemaCorreccion>;
 
@@ -88,4 +102,8 @@ export function validarPrestamoNuevo(cuerpo: unknown, hoyUtc: string): Lectura<D
 
 export function validarCorreccion(cuerpo: unknown): Lectura<CorreccionPrestamo> {
   return leer(esquemaCorreccion, cuerpo);
+}
+
+export function validarEliminacion(cuerpo: unknown): Lectura<{ motivo: string }> {
+  return leer(esquemaEliminacion, cuerpo);
 }
