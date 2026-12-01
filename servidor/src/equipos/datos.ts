@@ -1,4 +1,5 @@
 import type { ConsultaBd } from '../bd.ts';
+import { codigoDe, VIOLACION_CHECK, VIOLACION_LLAVE_FORANEA, VIOLACION_UNICA } from '../errores.ts';
 import type { EstadoEquipo } from './modelo.ts';
 import type { CambiosEquipo, DatosEquipoNuevo, FiltrosEquipos } from './validacion.ts';
 
@@ -68,15 +69,6 @@ function aEquipo(fila: FilaEquipo): Equipo {
     tieneHistorial: fila.tiene_historial,
     con: fila.con,
   };
-}
-
-// Códigos de error de PostgreSQL que esta capa traduce a respuestas del servidor.
-const VIOLACION_UNICA = '23505';
-const VIOLACION_CHECK = '23514';
-const VIOLACION_LLAVE_FORANEA = '23503';
-
-function codigoDe(error: unknown): string | undefined {
-  return (error as { code?: string }).code;
 }
 
 // El conflicto de unicidad es del número de inventario o del número de serie.

@@ -1,4 +1,5 @@
 import type { ConsultaBd } from '../bd.ts';
+import { codigoDe, VIOLACION_CHECK, VIOLACION_UNICA } from '../errores.ts';
 import type { CorreccionPrestamo, DatosPrestamoNuevo } from './validacion.ts';
 
 export interface Prestamo {
@@ -55,13 +56,6 @@ function aPrestamo(fila: FilaPrestamo): Prestamo {
     registradoPor: fila.registrado_por,
     creadoEn: fila.creado_en,
   };
-}
-
-const VIOLACION_UNICA = '23505';
-const VIOLACION_CHECK = '23514';
-
-function codigoDe(error: unknown): string | undefined {
-  return (error as { code?: string }).code;
 }
 
 // Primero los abiertos, del que vence antes al que vence después; luego los devueltos, del más

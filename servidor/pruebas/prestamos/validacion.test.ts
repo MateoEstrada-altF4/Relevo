@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { fechaLegible, sumarDias } from '../../src/prestamos/modelo.ts';
 import {
-  leerIdPrestamo,
   MENSAJE_ORDEN_FECHAS,
   MENSAJE_VENTANA_SALIDA,
   validarCorreccion,
@@ -126,15 +125,6 @@ describe('validarCorreccion', () => {
 
   test('una nota en blanco se guarda como null', () => {
     assert.deepEqual(validarCorreccion({ nota: '   ' }), { datos: { nota: null, motivo: null } });
-  });
-});
-
-describe('leerIdPrestamo', () => {
-  test('acepta enteros positivos que caben en la base', () => {
-    assert.equal(leerIdPrestamo('12'), 12);
-    for (const texto of ['abc', '0', '1.5', '-3', '2147483648', '']) {
-      assert.equal(leerIdPrestamo(texto), null, texto);
-    }
   });
 });
 

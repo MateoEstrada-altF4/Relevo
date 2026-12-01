@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import type { NextFunction, Request, Response } from 'express';
-import { autenticar, exigirPasswordVigente, exigirRol, usuarioActual } from '../auth/middleware.ts';
+import { exigirCuentaLista, exigirRol, usuarioActual } from '../auth/middleware.ts';
 import type { ConsultaBd } from '../bd.ts';
+import { conId, idDe } from '../conId.ts';
 import {
   buscarPrestamo,
   corregirPrestamo,
@@ -10,12 +10,7 @@ import {
   registrarPrestamo,
 } from './datos.ts';
 import { fechaLegible } from './modelo.ts';
-import {
-  leerIdPrestamo,
-  MENSAJE_ORDEN_FECHAS,
-  validarCorreccion,
-  validarPrestamoNuevo,
-} from './validacion.ts';
+import { MENSAJE_ORDEN_FECHAS, validarCorreccion, validarPrestamoNuevo } from './validacion.ts';
 
 const NO_EXISTE = { error: 'El préstamo no existe' };
 
@@ -25,36 +20,25 @@ function hoyUtc(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-// Lee el :id de la URL una sola vez. Si no es un id posible, ese préstamo no existe (404).
-// Va DESPUÉS de revisar el rol, para que quien no tiene permiso reciba 403.
-function conIdPrestamo(req: Request, res: Response, next: NextFunction) {
-  const id = leerIdPrestamo(req.params.id as string);
-  if (id === null) {
-    res.status(404).json(NO_EXISTE);
-    return;
-  }
-  res.locals.prestamoId = id;
-  next();
-}
+const conIdPrestamo = conId(NO_EXISTE);
 
-function idPrestamo(res: Response): number {
-  const id = res.locals.prestamoId as number | undefined;
-  if (id === undefined) throw new Error('idPrestamo() se usó sin pasar antes por conIdPrestamo');
-  return id;
+// Los préstamos y las sugerencias de personas: el encargado y el administrador; el usuario no.
+function exigirAcceso(bd: ConsultaBd) {
+  return [...exigirCuentaLista(bd), exigirRol('encargado', 'administrador')];
 }
 
 // Préstamos. Todas las rutas pasan por: autenticar (401), exigirPasswordVigente (403) y el rol:
 // el encargado y el administrador registran, consultan y corrigen; el usuario no entra.
 export function crearRutasPrestamos({ bd }: { bd: ConsultaBd }): Router {
   const router = Router();
-  router.use(autenticar(bd), exigirPasswordVigente, exigirRol('encargado', 'administrador'));
+  router.use(exigirAcceso(bd));
 
   router.get('/', async (_req, res) => {
     res.json({ prestamos: await listarPrestamos(bd) });
   });
 
   router.get('/:id', conIdPrestamo, async (_req, res) => {
-    const prestamo = await buscarPrestamo(bd, idPrestamo(res));
+    const prestamo = await buscarPrestamo(bd, idDe(res));
     if (!prestamo) {
       res.status(404).json(NO_EXISTE);
       return;
@@ -90,12 +74,7 @@ export function crearRutasPrestamos({ bd }: { bd: ConsultaBd }): Router {
       res.status(400).json({ error: lectura.error });
       return;
     }
-    const resultado = await corregirPrestamo(
-      bd,
-      idPrestamo(res),
-      lectura.datos,
-      usuarioActual(res).id,
-    );
+    const resultado = await corregirPrestamo(bd, idDe(res), lectura.datos, usuarioActual(res).id);
     if ('prestamo' in resultado) {
       res.json({ prestamo: resultado.prestamo });
     } else if (resultado.problema === 'no-existe') {
@@ -113,7 +92,7 @@ export function crearRutasPrestamos({ bd }: { bd: ConsultaBd }): Router {
 // Nombres de quienes ya recibieron equipo, para sugerirlos en "Recibe". Mismos permisos.
 export function crearRutasPersonas({ bd }: { bd: ConsultaBd }): Router {
   const router = Router();
-  router.use(autenticar(bd), exigirPasswordVigente, exigirRol('encargado', 'administrador'));
+  router.use(exigirAcceso(bd));
   router.get('/', async (_req, res) => {
     res.json({ personas: await listarPersonas(bd) });
   });

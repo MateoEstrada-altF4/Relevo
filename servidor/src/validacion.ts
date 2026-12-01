@@ -9,6 +9,14 @@ export type Lectura<T> = { datos: T } | { error: string };
 // la base, así que se rechaza antes de consultarla.
 export const MAX_ENTERO_BD = 2_147_483_647;
 
+// El :id de una URL. Solo un entero positivo que cabe en la columna es un id posible; cualquier
+// otra cosa ("abc", "0", "1.5", uno demasiado grande) es null, y la ruta responde 404.
+export function leerId(texto: string): number | null {
+  if (!/^\d+$/.test(texto)) return null;
+  const id = Number(texto);
+  return id > 0 && id <= MAX_ENTERO_BD ? id : null;
+}
+
 // Revisa un cuerpo con un esquema, sin tocar la base ni Express, así que se prueba con valores
 // sueltos. Devuelve los datos ya limpios o el mensaje de lo primero que está mal. Un cuerpo que
 // no es un objeto (texto, null, lista) se trata como uno vacío: falla en el primer campo.
