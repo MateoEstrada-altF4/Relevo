@@ -5,6 +5,7 @@ import { pedir } from './api.ts';
 import Comprobante from './components/Comprobante.tsx';
 import { Boton, ErrorConReintento, Titulo } from './components/Controles.tsx';
 import DialogoCorregir from './components/DialogoCorregir.tsx';
+import DialogoEliminarPrestamo from './components/DialogoEliminarPrestamo.tsx';
 import EnlaceVolver from './components/EnlaceVolver.tsx';
 import { Icono } from './components/Iconos.tsx';
 import PildoraPrestamo from './components/PildoraPrestamo.tsx';
@@ -19,7 +20,8 @@ function leerPrestamo(id: string, signal: AbortSignal) {
 
 // Detalle de un préstamo (boceto 11, sin historial ni avisos todavía). Justo después de
 // registrarlo llega con la marca "registrado" y muestra primero la confirmación (boceto 09).
-// Registrar la devolución y eliminar llegan con sus Issues (#11 y #10).
+// Registrar la devolución llega con su Issue (#11). Eliminar (por error, con motivo) vuelve a la
+// lista con un aviso en la marca de navegación, igual que "registrado" en el sentido contrario.
 //
 // La ruta /prestamos/:id reutiliza el mismo componente al pasar de un préstamo a otro, así que
 // una respuesta que llegue tarde (la corrección o el "Reintentar" del préstamo anterior)
@@ -44,6 +46,7 @@ function Detalle({ id }: { id: string }) {
   const leer = useCallback((signal: AbortSignal) => leerPrestamo(id, signal), [id]);
   const { carga, recargar, poner } = useCarga(leer);
   const [corrigiendo, setCorrigiendo] = useState(false);
+  const [eliminando, setEliminando] = useState(false);
 
   async function corregir(cambios: CorreccionPrestamo): Promise<string | null> {
     const respuesta = await pedir<{ prestamo: Prestamo }>(urlPrestamo(id), {
@@ -53,6 +56,22 @@ function Detalle({ id }: { id: string }) {
     if (!respuesta.ok) return respuesta.error;
     setCorrigiendo(false);
     poner(respuesta.datos);
+    return null;
+  }
+
+  // Eliminar: solo se llega aquí con un préstamo abierto. Si sale bien, se vuelve a la lista con
+  // un aviso; si el servidor lo rechaza (ya se devolvió, o ya no existe) el error se ve en la ventana.
+  async function eliminar(motivo: string): Promise<string | null> {
+    const respuesta = await pedir<{ eliminado: boolean }>(urlPrestamo(id), {
+      metodo: 'DELETE',
+      cuerpo: { motivo },
+    });
+    if (!respuesta.ok) return respuesta.error;
+    if (carga.estado === 'listo') {
+      const { prestamo } = carga.datos;
+      const eliminado = `${comprobante(prestamo.id)} · ${nombreDe(prestamo.equipo)}`;
+      void navegar('/prestamos', { state: { eliminado } });
+    }
     return null;
   }
 
@@ -132,6 +151,10 @@ function Detalle({ id }: { id: string }) {
                   <Icono nombre="lapiz" tamano={17} />
                   Corregir fecha o nota
                 </Boton>
+                <Boton variante="peligro" onClick={() => setEliminando(true)}>
+                  <Icono nombre="papelera" tamano={17} />
+                  Eliminar por error
+                </Boton>
               </div>
             )}
           </section>
@@ -150,6 +173,14 @@ function Detalle({ id }: { id: string }) {
           prestamo={prestamo}
           alEnviar={corregir}
           alCerrar={() => setCorrigiendo(false)}
+        />
+      )}
+
+      {eliminando && (
+        <DialogoEliminarPrestamo
+          prestamo={prestamo}
+          alEnviar={eliminar}
+          alCerrar={() => setEliminando(false)}
         />
       )}
     </>

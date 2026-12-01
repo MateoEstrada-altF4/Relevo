@@ -1,7 +1,7 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router';
 import Buscador from './components/Buscador.tsx';
-import { ErrorConReintento, Titulo } from './components/Controles.tsx';
+import { Boton, ErrorConReintento, Titulo } from './components/Controles.tsx';
 import { Celda, Tabla } from './components/Tabla.tsx';
 import { Icono } from './components/Iconos.tsx';
 import PildoraPrestamo from './components/PildoraPrestamo.tsx';
@@ -16,6 +16,14 @@ export default function Prestamos() {
   const { carga, prestamos, recargar } = usePrestamos();
   const [busqueda, setBusqueda] = useState('');
   const navegar = useNavigate();
+  const ubicacion = useLocation();
+  // Al volver de eliminar un préstamo llega "eliminado" (comprobante y equipo). Se copia a un
+  // estado propio y se borra enseguida del historial, para que al recargar no salga otra vez.
+  const marca = (ubicacion.state as { eliminado?: string } | null)?.eliminado;
+  const [eliminado, setEliminado] = useState(typeof marca === 'string' ? marca : null);
+  useEffect(() => {
+    if (marca !== undefined) void navegar(ubicacion.pathname, { replace: true, state: null });
+  }, [marca, navegar, ubicacion.pathname]);
   const hoy = hoyLocal();
   const visibles = prestamos.filter((prestamo) => coincide(prestamo, busqueda));
 
@@ -31,6 +39,21 @@ export default function Prestamos() {
           Registrar préstamo
         </Link>
       </header>
+
+      {eliminado !== null && (
+        <p
+          role="status"
+          className="m-0 flex items-center gap-2.5 rounded-lg bg-rl-celeste px-3.5 py-3 text-sm text-rl-teal"
+        >
+          <Icono nombre="check" tamano={17} />
+          <span className="flex-1">
+            Préstamo {eliminado} eliminado. El equipo quedó disponible.
+          </span>
+          <Boton variante="texto" onClick={() => setEliminado(null)}>
+            Cerrar
+          </Boton>
+        </p>
+      )}
 
       {carga.estado === 'cargando' && <p className="m-0 text-rl-suave">Cargando los préstamos…</p>}
 
