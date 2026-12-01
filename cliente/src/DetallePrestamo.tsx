@@ -25,8 +25,17 @@ function leerPrestamo(id: string, signal?: AbortSignal) {
 // Detalle de un préstamo (boceto 11, sin historial ni avisos todavía). Justo después de
 // registrarlo llega con la marca "registrado" y muestra primero la confirmación (boceto 09).
 // Registrar la devolución y eliminar llegan con sus Issues (#11 y #10).
+//
+// La ruta /prestamos/:id reutiliza el mismo componente al pasar de un préstamo a otro, así que
+// una respuesta que llegue tarde (la corrección o el "Reintentar" del préstamo anterior)
+// pintaría el préstamo equivocado. Con key={id}, React desmonta el detalle viejo y monta uno
+// nuevo: lo que llegue para el anterior cae en un componente que ya no existe.
 export default function DetallePrestamo() {
   const { id = '' } = useParams();
+  return <Detalle key={id} id={id} />;
+}
+
+function Detalle({ id }: { id: string }) {
   const ubicacion = useLocation();
   const navegar = useNavigate();
   const conMarca = (ubicacion.state as { registrado?: boolean } | null)?.registrado === true;
