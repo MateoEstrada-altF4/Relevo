@@ -38,7 +38,11 @@ describe('pedir', () => {
 
   test('un error del servidor trae su mensaje; un 503, el genérico', async () => {
     responder('{"error":"El equipo no existe"}', 404);
-    assert.deepEqual(await pedir('/api/equipos/9'), { ok: false, error: 'El equipo no existe' });
+    assert.deepEqual(await pedir('/api/equipos/9'), {
+      ok: false,
+      error: 'El equipo no existe',
+      cuerpo: { error: 'El equipo no existe' },
+    });
     responder('{}', 503);
     assert.deepEqual(await pedir('/api/equipos'), {
       ok: false,
@@ -52,6 +56,15 @@ describe('pedir', () => {
     };
     assert.deepEqual(await pedir('/api/equipos'), { ok: false, error: SIN_RESPUESTA });
   });
+
+  test('un error con cuerpo JSON lo deja pasar en "cuerpo"', async () => {
+    responder('{"error":"El equipo ya no está disponible","conflicto":{"prestamoId":7}}', 409);
+    assert.deepEqual(await pedir('/api/prestamos', { metodo: 'POST', cuerpo: {} }), {
+      ok: false,
+      error: 'El equipo ya no está disponible',
+      cuerpo: { error: 'El equipo ya no está disponible', conflicto: { prestamoId: 7 } },
+    });
+  });
 });
 
 describe('sesión vencida', () => {
@@ -64,6 +77,7 @@ describe('sesión vencida', () => {
     assert.deepEqual(await pedir('/api/equipos'), {
       ok: false,
       error: 'Inicia sesión para continuar',
+      cuerpo: { error: 'Inicia sesión para continuar', codigo: 'SIN_SESION' },
     });
     assert.equal(avisos, 1);
     dejar();

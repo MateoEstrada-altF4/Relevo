@@ -1,4 +1,4 @@
-import { nombreDe } from './formato.ts';
+import { fechaCorta, nombreDe } from './formato.ts';
 
 // Un préstamo tal como lo devuelve el servidor (/api/prestamos). Las fechas son de día:
 // "AAAA-MM-DD", sin hora ni zona.
@@ -87,6 +87,47 @@ export function coincide(prestamo: Prestamo, busqueda: string): boolean {
 // llega de la URL de la página y podría traer cualquier cosa.
 export function urlPrestamo(id: number | string): string {
   return `/api/prestamos/${encodeURIComponent(String(id))}`;
+}
+
+// Quién se adelantó al registrar: el préstamo abierto que ganó la carrera por el equipo. Llega
+// en el 409 de POST /api/prestamos (creadoEn en ISO, con hora UTC).
+export interface ConflictoPrestamo {
+  prestamoId: number;
+  persona: string;
+  registradoPor: string;
+  creadoEn: string;
+}
+
+// Saca el conflicto del cuerpo de un error. Si falta o viene con otra forma (otro servidor, una
+// versión vieja), devuelve null y la pantalla muestra el mensaje de siempre.
+export function leerConflicto(cuerpo: unknown): ConflictoPrestamo | null {
+  if (typeof cuerpo !== 'object' || cuerpo === null) return null;
+  const conflicto = (cuerpo as { conflicto?: unknown }).conflicto;
+  if (typeof conflicto !== 'object' || conflicto === null) return null;
+  const { prestamoId, persona, registradoPor, creadoEn } = conflicto as Record<string, unknown>;
+  if (
+    typeof prestamoId !== 'number' ||
+    typeof persona !== 'string' ||
+    typeof registradoPor !== 'string' ||
+    typeof creadoEn !== 'string'
+  ) {
+    return null;
+  }
+  return { prestamoId, persona, registradoPor, creadoEn };
+}
+
+// Hace cuánto pasó algo, en palabras: "hace unos segundos", "hace 3 minutos" o, pasada una
+// hora, el día y la hora LOCALES. Si el reloj de quien mira va atrasado y la diferencia sale
+// negativa, cuenta como "hace unos segundos".
+export function haceCuanto(desde: string, ahora: Date = new Date()): string {
+  const momento = new Date(desde);
+  const segundos = (ahora.getTime() - momento.getTime()) / 1000;
+  if (segundos < 60) return 'hace unos segundos';
+  const minutos = Math.floor(segundos / 60);
+  if (minutos < 60) return minutos === 1 ? 'hace 1 minuto' : `hace ${minutos} minutos`;
+  const dos = (n: number) => String(n).padStart(2, '0');
+  const hora = `${dos(momento.getHours())}:${dos(momento.getMinutes())}`;
+  return `el ${fechaCorta(hoyLocal(momento))} a las ${hora}`;
 }
 
 // Lo que se envía al corregir un préstamo abierto (PATCH).
