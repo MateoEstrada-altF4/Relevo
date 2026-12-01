@@ -63,7 +63,9 @@ function Dato({
       <dt className="font-datos text-[11.5px] tracking-[0.1em] text-rl-suave uppercase">
         {titulo}
       </dt>
-      <dd className={`m-0 truncate font-bold ${pequeno ? 'text-[15px]' : 'text-[22px]'}`}>
+      <dd
+        className={`m-0 font-bold [overflow-wrap:anywhere] ${pequeno ? 'text-[15px]' : 'text-[22px]'}`}
+      >
         {valor}
       </dd>
     </div>

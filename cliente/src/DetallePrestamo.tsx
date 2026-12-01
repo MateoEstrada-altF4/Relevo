@@ -123,7 +123,7 @@ export default function DetallePrestamo() {
       <div className="flex flex-wrap items-start gap-5.5">
         <section
           aria-label="Equipo"
-          className="flex min-w-0 flex-[1_1_260px] flex-col overflow-hidden rounded-[10px] border border-rl-linea bg-white"
+          className="flex min-w-0 flex-[1_1_220px] flex-col overflow-hidden rounded-[10px] border border-rl-linea bg-white"
         >
           <p className="m-0 pt-4 text-center font-datos text-[13px] tracking-[0.14em] text-rl-suave uppercase">
             {mayusculaInicial(prestamo.equipo.tipo)}
@@ -139,7 +139,7 @@ export default function DetallePrestamo() {
           </p>
         </section>
 
-        <div className="flex min-w-0 flex-[3_1_460px] flex-col gap-4">
+        <div className="flex min-w-0 flex-[3_1_440px] flex-col gap-4">
           <section className="flex flex-col gap-4 rounded-[10px] border border-rl-linea bg-white p-[22px]">
             <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-4">
               <Dato titulo="Responsable">{prestamo.persona}</Dato>

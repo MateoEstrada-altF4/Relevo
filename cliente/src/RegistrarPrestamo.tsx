@@ -147,7 +147,7 @@ export default function RegistrarPrestamo({ usuario }: { usuario: UsuarioSesion 
         <div className="flex flex-wrap items-start gap-5.5">
           <form
             onSubmit={(evento) => void enviar(evento)}
-            className="flex min-w-0 flex-[3_1_460px] flex-col gap-5 rounded-[10px] border border-rl-linea bg-white p-[22px]"
+            className="flex min-w-0 flex-[3_1_400px] flex-col gap-5 rounded-[10px] border border-rl-linea bg-white p-[22px]"
           >
             <fieldset className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0">
               <legend className="mb-1.5 text-[13.5px] font-semibold">Equipo disponible</legend>
@@ -230,7 +230,7 @@ export default function RegistrarPrestamo({ usuario }: { usuario: UsuarioSesion 
             </div>
           </form>
 
-          <aside className="flex min-w-0 flex-[2_1_300px] flex-col gap-2">
+          <aside className="flex min-w-0 flex-[2_1_280px] flex-col gap-2">
             <p className="m-0 font-datos text-[12px] tracking-[0.12em] text-rl-suave uppercase">
               Vista previa
             </p>
