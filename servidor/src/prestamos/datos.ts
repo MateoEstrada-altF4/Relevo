@@ -75,10 +75,18 @@ export async function buscarPrestamo(bd: ConsultaBd, id: number): Promise<Presta
   return rows[0] ? aPrestamo(rows[0]) : null;
 }
 
+// El préstamo abierto que ganó la carrera por un equipo.
+export interface Conflicto {
+  prestamoId: number;
+  persona: string;
+  registradoPor: string;
+  creadoEn: Date;
+}
+
 export type ResultadoRegistro =
   | { prestamo: Prestamo }
   | { problema: 'no-existe' }
-  | { problema: 'no-disponible' }
+  | { problema: 'no-disponible'; conflicto?: Conflicto }
   | { problema: 'devuelto-despues'; fecha: string };
 
 // Registra el préstamo en UNA sola sentencia, así que es todo o nada: si el equipo no está
@@ -126,8 +134,9 @@ export async function registrarPrestamo(
     );
     id = rows[0]?.id;
   } catch (error) {
-    // El índice "un equipo, un préstamo abierto" es la última barrera.
-    if (codigoDe(error) === VIOLACION_UNICA) return { problema: 'no-disponible' };
+    // El índice "un equipo, un préstamo abierto" es la última barrera. Se diagnostica igual que
+    // cuando el update no encontró el equipo libre, para devolver también quién se adelantó.
+    if (codigoDe(error) === VIOLACION_UNICA) return diagnosticar(bd, datos);
     throw error;
   }
 
@@ -137,21 +146,51 @@ export async function registrarPrestamo(
   return { prestamo };
 }
 
-// Si no se registró, averigua por qué para responder con el mensaje correcto.
+// Si no se registró, averigua por qué para responder con el mensaje correcto. Cuando el equipo
+// ya tiene un préstamo abierto (alguien se adelantó), devuelve también ese préstamo: así quien
+// perdió la carrera ve quién la ganó, sin otra petición. Sin préstamo abierto (mantenimiento,
+// de baja) no hay a quién señalar y el conflicto no va.
 async function diagnosticar(
   bd: ConsultaBd,
   datos: DatosPrestamoNuevo,
 ): Promise<Exclude<ResultadoRegistro, { prestamo: Prestamo }>> {
-  const { rows } = await bd.query<{ estado: string; ultima: string | null }>(
+  const { rows } = await bd.query<{
+    estado: string;
+    ultima: string | null;
+    prestamo_id: number | null;
+    persona: string | null;
+    registrado_por: string | null;
+    creado_en: Date | null;
+  }>(
     `select e.estado,
-            (select max(fecha_devolucion)::text from prestamo where equipo_id = e.id) as ultima
-       from equipo e where e.id = $1`,
+            (select max(fecha_devolucion)::text from prestamo where equipo_id = e.id) as ultima,
+            abierto.id as prestamo_id, abierto.persona, abierto.registrado_por, abierto.creado_en
+       from equipo e
+       left join lateral (
+         select p.id, pe.nombre as persona, u.nombre as registrado_por, p.creado_en
+           from prestamo p
+           join persona pe on pe.id = p.persona_id
+           join usuario u on u.id = p.registrado_por
+          where p.equipo_id = e.id and p.fecha_devolucion is null
+       ) abierto on true
+      where e.id = $1`,
     [datos.equipoId],
   );
   const equipo = rows[0];
   if (!equipo) return { problema: 'no-existe' };
   if (equipo.estado === 'disponible' && equipo.ultima && equipo.ultima > datos.fechaSalida) {
     return { problema: 'devuelto-despues', fecha: equipo.ultima };
+  }
+  if (equipo.prestamo_id !== null) {
+    return {
+      problema: 'no-disponible',
+      conflicto: {
+        prestamoId: equipo.prestamo_id,
+        persona: equipo.persona as string,
+        registradoPor: equipo.registrado_por as string,
+        creadoEn: equipo.creado_en as Date,
+      },
+    };
   }
   return { problema: 'no-disponible' };
 }

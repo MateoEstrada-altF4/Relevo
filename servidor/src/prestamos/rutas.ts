@@ -63,7 +63,11 @@ export function crearRutasPrestamos({ bd }: { bd: ConsultaBd }): Router {
         error: `Este equipo se devolvió el ${fechaLegible(resultado.fecha)}: la salida no puede ser anterior`,
       });
     } else {
-      res.status(409).json({ error: 'El equipo ya no está disponible' });
+      // "conflicto" (quién se adelantó) solo va si el equipo tiene un préstamo abierto; si es
+      // undefined, JSON lo omite y el cuerpo queda como siempre.
+      res
+        .status(409)
+        .json({ error: 'El equipo ya no está disponible', conflicto: resultado.conflicto });
     }
   });
 

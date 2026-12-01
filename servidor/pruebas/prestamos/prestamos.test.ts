@@ -33,6 +33,7 @@ interface Cuerpo {
   prestamos?: PrestamoJson[];
   personas?: string[];
   error?: string;
+  conflicto?: { prestamoId: number; persona: string; registradoPor: string; creadoEn: string };
 }
 
 const hoy = () => new Date().toISOString().slice(0, 10);
@@ -215,8 +216,43 @@ describe('/api/prestamos con la base de datos real', () => {
         const r = await pedir('POST', '/api/prestamos', cookies.encargado, datos);
         assert.equal(r.estado, 409, estado);
         assert.equal(r.cuerpo?.error, 'El equipo ya no está disponible');
+        // Sin préstamo abierto no hay a quién señalar: el 409 no trae "conflicto".
+        assert.equal(r.cuerpo?.conflicto, undefined, estado);
         assert.equal(await estadoDe(equipoId), estado);
         assert.equal(await contar('persona', 'nombre = $1', [datos.persona]), 0, estado);
+      }
+    });
+
+    test('cinco registros a la vez del mismo equipo: uno gana y los otros cuatro ven quién', async () => {
+      const equipoId = await crearEquipo();
+      const cuerpos = [1, 2, 3, 4, 5].map(() => cuerpoPrestamo(equipoId));
+      const respuestas = await Promise.all(
+        cuerpos.map((datos) => pedir('POST', '/api/prestamos', cookies.encargado, datos)),
+      );
+      const ganadores = respuestas.filter((r) => r.estado === 201);
+      const perdedores = respuestas.filter((r) => r.estado === 409);
+      assert.equal(ganadores.length, 1, JSON.stringify(respuestas.map((r) => r.estado)));
+      assert.equal(perdedores.length, 4);
+      const ganador = ganadores[0].cuerpo?.prestamo as PrestamoJson;
+      for (const r of perdedores) {
+        assert.equal(r.cuerpo?.error, 'El equipo ya no está disponible');
+        assert.deepEqual(r.cuerpo?.conflicto, {
+          prestamoId: ganador.id,
+          persona: ganador.persona,
+          registradoPor: ganador.registradoPor,
+          creadoEn: ganador.creadoEn,
+        });
+      }
+      const { rows } = await pool.query<{ n: number }>(
+        `select count(*)::int as n from prestamo where equipo_id = $1 and fecha_devolucion is null`,
+        [equipoId],
+      );
+      assert.equal(rows[0].n, 1);
+      assert.equal(await estadoDe(equipoId), 'prestado');
+      // Solo existe la persona del ganador: los perdedores no dejaron a nadie creado.
+      for (const datos of cuerpos) {
+        const esperado = datos.persona === ganador.persona ? 1 : 0;
+        assert.equal(await contar('persona', 'nombre = $1', [datos.persona]), esperado);
       }
     });
 
