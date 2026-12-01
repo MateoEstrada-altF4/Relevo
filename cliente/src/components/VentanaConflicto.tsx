@@ -6,17 +6,20 @@ import Modal from './Modal.tsx';
 
 // "Alguien se te adelantó" (boceto 08). Sale cuando el registro choca con otro préstamo del
 // mismo equipo: dice quién ganó la carrera y que el intento no se guardó. Cerrarla por
-// cualquier camino (botón, X, Escape, clic fuera) es "Elegir otro equipo".
+// cualquier camino (botón, X, Escape, clic fuera) es "Elegir otro equipo". El aviso "la lista
+// ya está actualizada" solo sale si la recarga salió bien: si falló, detrás queda Reintentar.
 export default function VentanaConflicto({
   equipo,
   conflicto,
   intento,
+  listaActualizada,
   alVerPrestamo,
   alCerrar,
 }: {
   equipo: string;
   conflicto: ConflictoPrestamo;
   intento: string;
+  listaActualizada: boolean;
   alVerPrestamo: () => void;
   alCerrar: () => void;
 }) {
@@ -43,10 +46,12 @@ export default function VentanaConflicto({
         </div>
       </div>
 
-      <p className="m-0 flex items-center gap-2 rounded-lg bg-rl-celeste px-4 py-3 text-sm">
-        <Icono nombre="check" tamano={18} />
-        La lista de equipos disponibles ya está actualizada.
-      </p>
+      {listaActualizada && (
+        <p className="m-0 flex items-center gap-2 rounded-lg bg-rl-celeste px-4 py-3 text-sm">
+          <Icono nombre="check" tamano={18} />
+          La lista de equipos disponibles ya está actualizada.
+        </p>
+      )}
 
       <div className="flex flex-wrap justify-end gap-3">
         <Boton variante="secundario" onClick={alVerPrestamo}>

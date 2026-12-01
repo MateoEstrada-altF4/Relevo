@@ -168,7 +168,7 @@ export function ErrorConReintento({
   reintentar,
 }: {
   mensaje: string;
-  reintentar: () => Promise<void>;
+  reintentar: () => Promise<unknown>;
 }) {
   return (
     <div className="flex flex-col items-start gap-2">

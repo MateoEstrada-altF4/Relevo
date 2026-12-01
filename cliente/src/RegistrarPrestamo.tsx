@@ -76,6 +76,7 @@ export default function RegistrarPrestamo({ usuario }: { usuario: UsuarioSesion 
     conflicto: ConflictoPrestamo;
     equipo: string;
     intento: string;
+    listaActualizada: boolean;
   } | null>(null);
 
   // Si el equipo elegido ya no está libre (otra persona se adelantó), deja de estar elegido.
@@ -107,11 +108,11 @@ export default function RegistrarPrestamo({ usuario }: { usuario: UsuarioSesion 
     const equipo = nombreDe(elegido);
     const intento = persona.trim();
     // Primero se recarga la lista: la ventana dice que ya está actualizada, y tiene que ser verdad.
-    await cargar();
+    const listaActualizada = await cargar();
     setEnviando(false);
     const conflicto = leerConflicto(respuesta.cuerpo);
     if (conflicto) {
-      setChoque({ conflicto, equipo, intento });
+      setChoque({ conflicto, equipo, intento, listaActualizada });
     } else {
       setError(respuesta.error);
     }
@@ -260,6 +261,7 @@ export default function RegistrarPrestamo({ usuario }: { usuario: UsuarioSesion 
           equipo={choque.equipo}
           conflicto={choque.conflicto}
           intento={choque.intento}
+          listaActualizada={choque.listaActualizada}
           alVerPrestamo={() => void navegar(`/prestamos/${choque.conflicto.prestamoId}`)}
           alCerrar={elegirOtro}
         />
