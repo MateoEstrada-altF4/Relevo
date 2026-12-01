@@ -13,6 +13,7 @@ import {
   Titulo,
   ErrorConReintento,
 } from './components/Controles.tsx';
+import EnlaceVolver from './components/EnlaceVolver.tsx';
 import { Icono } from './components/Iconos.tsx';
 import { dosCifras, mayusculaInicial, nombreDe } from './formato.ts';
 import { fechasIniciales, hoyLocal, sumarDias, ventanaSalida } from './prestamos.ts';
@@ -97,13 +98,7 @@ export default function RegistrarPrestamo({ usuario }: { usuario: UsuarioSesion 
   return (
     <>
       <header className="flex flex-col gap-1">
-        <Link
-          to="/prestamos"
-          className="inline-flex min-h-7 items-center gap-1.5 self-start text-[13.5px] font-semibold text-rl-suave hover:underline"
-        >
-          <Icono nombre="atras" tamano={16} />
-          Préstamos
-        </Link>
+        <EnlaceVolver a="/prestamos" texto="Préstamos" />
         <Titulo>Registrar préstamo</Titulo>
       </header>
 

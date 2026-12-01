@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import Buscador from './components/Buscador.tsx';
 import { ErrorConReintento, Titulo } from './components/Controles.tsx';
+import { Celda, Tabla } from './components/Tabla.tsx';
 import { Icono } from './components/Iconos.tsx';
 import PildoraPrestamo from './components/PildoraPrestamo.tsx';
 import { fechaCorta, nombreDe } from './formato.ts';
@@ -49,64 +49,43 @@ export default function Prestamos() {
                 : `Sin resultados para “${busqueda.trim()}”`}
             </p>
           ) : (
-            <div className="overflow-x-auto rounded-[10px] border border-rl-linea bg-white">
-              <table className="w-full min-w-[640px] border-collapse text-left">
-                <thead>
-                  <tr className="border-b border-rl-linea font-datos text-[11.5px] font-medium tracking-[0.06em] text-rl-suave uppercase">
-                    <Cabecera>Equipo</Cabecera>
-                    <Cabecera>Con</Cabecera>
-                    <Cabecera>Sale</Cabecera>
-                    <Cabecera>Vence</Cabecera>
-                    <Cabecera>Estado</Cabecera>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibles.map((prestamo) => (
-                    // Toda la fila abre el detalle; el enlace del nombre es el camino con teclado.
-                    <tr
-                      key={prestamo.id}
-                      onClick={(evento) => {
-                        // Un clic en el enlace del nombre ya navega (o abre otra pestaña con
-                        // Ctrl): la fila no debe navegar otra vez, o "atrás" necesitaría dos clics.
-                        if ((evento.target as Element).closest('a')) return;
-                        void navegar(`/prestamos/${prestamo.id}`);
-                      }}
-                      className="min-h-[62px] cursor-pointer border-b border-rl-linea last:border-b-0 hover:bg-rl-hover"
+            <Tabla
+              columnas={['Equipo', 'Con', 'Sale', 'Vence', 'Estado']}
+              densidad="amplia"
+              anchoMinimo="min-w-[640px]"
+            >
+              {visibles.map((prestamo) => (
+                // Toda la fila abre el detalle; el enlace del nombre es el camino con teclado.
+                <tr
+                  key={prestamo.id}
+                  onClick={(evento) => {
+                    // Un clic en el enlace del nombre ya navega (o abre otra pestaña con
+                    // Ctrl): la fila no debe navegar otra vez, o "atrás" necesitaría dos clics.
+                    if ((evento.target as Element).closest('a')) return;
+                    void navegar(`/prestamos/${prestamo.id}`);
+                  }}
+                  className="min-h-[62px] cursor-pointer border-b border-rl-linea last:border-b-0 hover:bg-rl-hover"
+                >
+                  <Celda>
+                    <Link
+                      to={`/prestamos/${prestamo.id}`}
+                      className="font-bold text-rl-tinta hover:underline"
                     >
-                      <td className="px-[18px] py-4">
-                        <Link
-                          to={`/prestamos/${prestamo.id}`}
-                          className="font-bold text-rl-tinta hover:underline"
-                        >
-                          {nombreDe(prestamo.equipo)}
-                        </Link>
-                      </td>
-                      <td className="px-[18px] py-4">{prestamo.persona}</td>
-                      <td className="px-[18px] py-4 text-sm">
-                        {fechaCorta(prestamo.fechaSalida, false)}
-                      </td>
-                      <td className="px-[18px] py-4 text-sm">
-                        {fechaCorta(prestamo.fechaPrevista, false)}
-                      </td>
-                      <td className="px-[18px] py-4">
-                        <PildoraPrestamo estado={estadoDe(prestamo, hoy)} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                      {nombreDe(prestamo.equipo)}
+                    </Link>
+                  </Celda>
+                  <Celda>{prestamo.persona}</Celda>
+                  <Celda className="text-sm">{fechaCorta(prestamo.fechaSalida, false)}</Celda>
+                  <Celda className="text-sm">{fechaCorta(prestamo.fechaPrevista, false)}</Celda>
+                  <Celda>
+                    <PildoraPrestamo estado={estadoDe(prestamo, hoy)} />
+                  </Celda>
+                </tr>
+              ))}
+            </Tabla>
           )}
         </>
       )}
     </>
-  );
-}
-
-function Cabecera({ children }: { children: ReactNode }) {
-  return (
-    <th scope="col" className="px-[18px] py-2.5 font-medium">
-      {children}
-    </th>
   );
 }

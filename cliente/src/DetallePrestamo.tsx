@@ -6,6 +6,7 @@ import Comprobante from './components/Comprobante.tsx';
 import { Boton, ErrorConReintento, Titulo } from './components/Controles.tsx';
 import DialogoCorregir from './components/DialogoCorregir.tsx';
 import type { CorreccionPrestamo } from './components/DialogoCorregir.tsx';
+import EnlaceVolver from './components/EnlaceVolver.tsx';
 import { Icono } from './components/Iconos.tsx';
 import PildoraPrestamo from './components/PildoraPrestamo.tsx';
 import { dosCifras, fechaCorta, mayusculaInicial, nombreDe } from './formato.ts';
@@ -56,15 +57,7 @@ function Detalle({ id }: { id: string }) {
     return null;
   }
 
-  const volver = (
-    <Link
-      to="/prestamos"
-      className="inline-flex min-h-7 items-center gap-1.5 self-start text-[13.5px] font-semibold text-rl-suave hover:underline"
-    >
-      <Icono nombre="atras" tamano={16} />
-      Préstamos
-    </Link>
-  );
+  const volver = <EnlaceVolver a="/prestamos" texto="Préstamos" />;
 
   if (carga.estado === 'cargando') {
     return (

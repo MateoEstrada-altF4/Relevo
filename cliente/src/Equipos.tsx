@@ -6,6 +6,7 @@ import { Boton, ErrorConReintento, Titulo } from './components/Controles.tsx';
 import { DialogoBaja, DialogoEliminar } from './components/Dialogos.tsx';
 import FormularioEquipo from './FormularioEquipo.tsx';
 import { dosCifras, fechaCorta, nombreDe } from './formato.ts';
+import { Celda, Tabla } from './components/Tabla.tsx';
 import { Icono } from './components/Iconos.tsx';
 import PildoraEstado from './components/PildoraEstado.tsx';
 import { useEquipos } from './useEquipos.ts';
@@ -93,54 +94,40 @@ export default function Equipos() {
                 : `Sin resultados para “${busqueda.trim()}”`}
             </p>
           ) : (
-            <div className="overflow-x-auto rounded-[10px] border border-rl-linea bg-white">
-              <table className="w-full min-w-[680px] border-collapse text-left">
-                <thead>
-                  <tr className="border-b border-rl-linea font-datos text-[11.5px] font-medium tracking-[0.06em] text-rl-suave uppercase">
-                    <Cabecera>Equipo</Cabecera>
-                    <Cabecera>Estado</Cabecera>
-                    <Cabecera>Con</Cabecera>
-                    <Cabecera>Mant.</Cabecera>
-                    <Cabecera>Préstamos</Cabecera>
-                    <Cabecera>Acciones</Cabecera>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibles.map((equipo) => (
-                    <tr
-                      key={equipo.id}
-                      className="min-h-[62px] border-b border-rl-linea last:border-b-0"
-                    >
-                      <td className="px-3 xl:px-[18px] py-[9px]">
-                        <span className="flex items-center gap-2.5">
-                          <span className="w-8 font-display text-[32px] leading-none font-black text-rl-teal [font-stretch:66%]">
-                            {dosCifras(equipo.numero)}
-                          </span>
-                          <strong>{nombreDe(equipo)}</strong>
-                        </span>
-                      </td>
-                      <td className="px-3 xl:px-[18px] py-[9px]">
-                        <PildoraEstado estado={equipo.estado} />
-                      </td>
-                      <td className="px-3 xl:px-[18px] py-[9px] text-sm">{equipo.con ?? '—'}</td>
-                      <td className="px-3 xl:px-[18px] py-[9px] text-sm">
-                        {fechaCorta(equipo.proximoMantenimiento)}
-                      </td>
-                      <td className="px-3 xl:px-[18px] py-[9px] font-datos text-[13px]">
-                        {equipo.prestamos}
-                      </td>
-                      <td className="px-3 xl:px-[18px] py-[9px]">
-                        <Acciones
-                          equipo={equipo}
-                          alEditar={() => setVista({ tipo: 'editar', equipo })}
-                          alDialogo={(tipo) => setDialogo({ tipo, equipo })}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <Tabla
+              columnas={['Equipo', 'Estado', 'Con', 'Mant.', 'Préstamos', 'Acciones']}
+              densidad="compacta"
+              anchoMinimo="min-w-[680px]"
+            >
+              {visibles.map((equipo) => (
+                <tr
+                  key={equipo.id}
+                  className="min-h-[62px] border-b border-rl-linea last:border-b-0"
+                >
+                  <Celda>
+                    <span className="flex items-center gap-2.5">
+                      <span className="w-8 font-display text-[32px] leading-none font-black text-rl-teal [font-stretch:66%]">
+                        {dosCifras(equipo.numero)}
+                      </span>
+                      <strong>{nombreDe(equipo)}</strong>
+                    </span>
+                  </Celda>
+                  <Celda>
+                    <PildoraEstado estado={equipo.estado} />
+                  </Celda>
+                  <Celda className="text-sm">{equipo.con ?? '—'}</Celda>
+                  <Celda className="text-sm">{fechaCorta(equipo.proximoMantenimiento)}</Celda>
+                  <Celda className="font-datos text-[13px]">{equipo.prestamos}</Celda>
+                  <Celda>
+                    <Acciones
+                      equipo={equipo}
+                      alEditar={() => setVista({ tipo: 'editar', equipo })}
+                      alDialogo={(tipo) => setDialogo({ tipo, equipo })}
+                    />
+                  </Celda>
+                </tr>
+              ))}
+            </Tabla>
           )}
         </>
       )}
@@ -160,14 +147,6 @@ export default function Equipos() {
         />
       )}
     </>
-  );
-}
-
-function Cabecera({ children }: { children: ReactNode }) {
-  return (
-    <th scope="col" className="px-3 xl:px-[18px] py-2.5 font-medium">
-      {children}
-    </th>
   );
 }
 
