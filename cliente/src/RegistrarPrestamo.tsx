@@ -121,7 +121,7 @@ export default function RegistrarPrestamo({ usuario }: { usuario: UsuarioSesion 
     // no dependa de que la recarga salga bien. Un dato mal escrito no toca la lista.
     setEnviando(false);
     setError(respuesta.error);
-    if (listaVieja(respuesta.estado, respuesta.error)) void cargar();
+    if (listaVieja(respuesta.estado, respuesta.cuerpo)) void cargar();
   }
 
   // "Elegir otro equipo" (o cerrar la ventana): el nombre, las fechas y la nota se quedan.

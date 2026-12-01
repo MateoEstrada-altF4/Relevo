@@ -63,7 +63,8 @@ export function crearRutasPrestamos({ bd }: { bd: ConsultaBd }): Router {
       res.status(201).json({ prestamo: resultado.prestamo });
     } else if (resultado.problema === 'no-existe') {
       // El dato inválido viene en el cuerpo (no en la URL): es 400, como un tipo inexistente.
-      res.status(400).json({ error: 'El equipo no existe' });
+      // El código es lo que lee el cliente (para recargar su lista); el mensaje puede cambiar.
+      res.status(400).json({ error: 'El equipo no existe', codigo: 'EQUIPO_NO_EXISTE' });
     } else if (resultado.problema === 'devuelto-despues') {
       res.status(409).json({
         error: `Este equipo se devolvió el ${fechaLegible(resultado.fecha)}: la salida no puede ser anterior`,

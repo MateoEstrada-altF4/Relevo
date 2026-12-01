@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { pedir } from './api.ts';
 import Comprobante from './components/Comprobante.tsx';
-import { Boton, ErrorConReintento, Titulo } from './components/Controles.tsx';
+import { Alerta, Boton, ErrorConReintento, Titulo } from './components/Controles.tsx';
 import DialogoCorregir from './components/DialogoCorregir.tsx';
 import DialogoEliminarPrestamo from './components/DialogoEliminarPrestamo.tsx';
 import EnlaceVolver from './components/EnlaceVolver.tsx';
@@ -47,6 +47,8 @@ function Detalle({ id }: { id: string }) {
   const { carga, recargar, poner } = useCarga(leer);
   const [corrigiendo, setCorrigiendo] = useState(false);
   const [eliminando, setEliminando] = useState(false);
+  // Lo que pasó al intentar eliminar cuando la ventana ya no tiene sentido (ver eliminar()).
+  const [aviso, setAviso] = useState<string | null>(null);
 
   async function corregir(cambios: CorreccionPrestamo): Promise<string | null> {
     const respuesta = await pedir<{ prestamo: Prestamo }>(urlPrestamo(id), {
@@ -60,18 +62,25 @@ function Detalle({ id }: { id: string }) {
   }
 
   // Eliminar: solo se llega aquí con un préstamo abierto. Si sale bien, se vuelve a la lista con
-  // un aviso. Si el servidor lo rechaza, el error se ve en la ventana, y la pantalla se pone al
-  // día con lo que pasó: un 404 es que otra persona ya lo eliminó (no hay nada que mostrar:
-  // se vuelve a la lista) y un 409 es que ya se devolvió (se recarga el detalle, que deja de
-  // ofrecer "Eliminar por error").
+  // un aviso. Si el servidor lo rechaza, la pantalla se pone al día con lo que pasó:
+  //   - 404: otra persona ya lo eliminó; no hay nada que mostrar, se vuelve a la lista.
+  //   - 409: ya se devolvió; se cierra la ventana (su botón solo podría fallar otra vez), se
+  //     recarga el detalle, que deja de ofrecer "Eliminar por error", y el motivo queda como
+  //     aviso en la página.
+  // Cualquier otro error se queda en la ventana para poder reintentar.
   async function eliminar(prestamo: Prestamo, motivo: string): Promise<string | null> {
     const respuesta = await pedir<{ eliminado: boolean }>(urlPrestamo(id), {
       metodo: 'DELETE',
       cuerpo: { motivo },
     });
     if (!respuesta.ok) {
-      if (respuesta.estado === 404) void navegar('/prestamos');
-      else if (respuesta.estado === 409) void recargar();
+      if (respuesta.estado === 404) {
+        void navegar('/prestamos');
+      } else if (respuesta.estado === 409) {
+        setEliminando(false);
+        setAviso(respuesta.error);
+        void recargar();
+      }
       return respuesta.error;
     }
     const eliminado = `${comprobante(prestamo.id)} · ${nombreDe(prestamo.equipo)}`;
@@ -119,6 +128,8 @@ function Detalle({ id }: { id: string }) {
         </div>
         <PildoraPrestamo estado={estado} />
       </header>
+
+      <Alerta mensaje={aviso} />
 
       <div className="flex flex-wrap items-start gap-5.5">
         <section

@@ -33,6 +33,7 @@ interface Cuerpo {
   prestamos?: PrestamoJson[];
   personas?: string[];
   error?: string;
+  codigo?: string;
   conflicto?: { prestamoId: number; persona: string; registradoPor: string; creadoEn: string };
 }
 
@@ -267,6 +268,8 @@ describe('/api/prestamos con la base de datos real', () => {
       const r = await pedir('POST', '/api/prestamos', cookies.encargado, datos);
       assert.equal(r.estado, 400);
       assert.equal(r.cuerpo?.error, 'El equipo no existe');
+      // El cliente decide con el código, no con el texto: el mensaje puede cambiar libremente.
+      assert.equal(r.cuerpo?.codigo, 'EQUIPO_NO_EXISTE');
       assert.equal(await contar('persona', 'nombre = $1', [datos.persona]), 0);
     });
 

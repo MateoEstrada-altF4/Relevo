@@ -116,17 +116,20 @@ export function leerConflicto(cuerpo: unknown): ConflictoPrestamo | null {
   return { prestamoId, persona, registradoPor, creadoEn };
 }
 
-// El mensaje con que el servidor rechaza un equipo que ya no existe (se borró mientras la
+// El código con que el servidor marca el 400 de un equipo que ya no existe (se borró mientras la
 // pantalla seguía abierta). Es un 400 porque el dato inválido viene en el cuerpo, no en la URL.
-export const EQUIPO_NO_EXISTE = 'El equipo no existe';
+// Se compara el código y no el mensaje, para que el texto pueda cambiar sin romper la regla.
+export const CODIGO_EQUIPO_NO_EXISTE = 'EQUIPO_NO_EXISTE';
 
 // ¿Este error de POST /api/prestamos indica que la lista de equipos que se ve ya quedó vieja?
 // Sí con un 409 (alguien se adelantó, el equipo pasó a mantenimiento o baja, o se devolvió
 // después de la salida: ese último recarga de más, pero es inofensivo) y con el equipo borrado.
 // No con un dato mal escrito (400), un fallo de red (0) ni un error del servidor (500):
-// ahí la lista sigue siendo válida y recargarla solo estorba.
-export function listaVieja(estado: number, error: string): boolean {
-  return estado === 409 || (estado === 400 && error === EQUIPO_NO_EXISTE);
+// ahí la lista sigue siendo válida y recargarla solo estorba. `cuerpo` es el JSON del error.
+export function listaVieja(estado: number, cuerpo: unknown): boolean {
+  if (estado === 409) return true;
+  if (estado !== 400 || typeof cuerpo !== 'object' || cuerpo === null) return false;
+  return (cuerpo as { codigo?: unknown }).codigo === CODIGO_EQUIPO_NO_EXISTE;
 }
 
 // Hace cuánto pasó algo, en palabras: "hace unos segundos", "hace 3 minutos" o, pasada una

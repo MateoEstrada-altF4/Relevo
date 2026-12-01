@@ -149,10 +149,19 @@ describe('conflicto al registrar', () => {
   });
 
   test('listaVieja: solo un 409 o un equipo que ya no existe piden recargar la lista', () => {
-    assert.equal(listaVieja(409, 'El equipo ya no está disponible'), true);
-    assert.equal(listaVieja(400, 'El equipo no existe'), true);
-    assert.equal(listaVieja(400, 'La fecha prevista debe ser posterior a la salida'), false);
-    assert.equal(listaVieja(0, 'Sin respuesta del servidor'), false);
-    assert.equal(listaVieja(500, 'No se pudo completar la operación'), false);
+    const noExiste = { error: 'El equipo no existe', codigo: 'EQUIPO_NO_EXISTE' };
+    assert.equal(listaVieja(409, { error: 'El equipo ya no está disponible' }), true);
+    assert.equal(listaVieja(400, noExiste), true);
+    // Se decide por el código: con otro mensaje sigue valiendo, y el texto solo no basta.
+    assert.equal(listaVieja(400, { ...noExiste, error: 'Ese equipo ya no está' }), true);
+    assert.equal(listaVieja(400, { error: 'El equipo no existe' }), false);
+    assert.equal(
+      listaVieja(400, { error: 'La fecha prevista debe ser posterior a la salida' }),
+      false,
+    );
+    assert.equal(listaVieja(0, undefined), false);
+    assert.equal(listaVieja(500, { error: 'No se pudo completar la operación' }), false);
+    assert.equal(listaVieja(400, 'texto'), false);
+    assert.equal(listaVieja(400, null), false);
   });
 });
