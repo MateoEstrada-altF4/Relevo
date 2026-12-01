@@ -1,0 +1,241 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { pedir } from './api.ts';
+import type { Respuesta } from './api.ts';
+import Comprobante from './components/Comprobante.tsx';
+import { Alerta, Boton, Titulo } from './components/Controles.tsx';
+import DialogoCorregir from './components/DialogoCorregir.tsx';
+import type { CorreccionPrestamo } from './components/DialogoCorregir.tsx';
+import { Icono } from './components/Iconos.tsx';
+import PildoraPrestamo from './components/PildoraPrestamo.tsx';
+import { dosCifras, fechaCorta, mayusculaInicial, nombreDe } from './formato.ts';
+import { comprobante, estadoDe, hoyLocal, textoEstado } from './prestamos.ts';
+import type { Prestamo } from './prestamos.ts';
+
+type Carga =
+  | { estado: 'cargando' }
+  | { estado: 'error'; mensaje: string }
+  | { estado: 'listo'; prestamo: Prestamo };
+
+function leerPrestamo(id: string, signal?: AbortSignal) {
+  return pedir<{ prestamo: Prestamo }>(`/api/prestamos/${encodeURIComponent(id)}`, { signal });
+}
+
+// Detalle de un préstamo (boceto 11, sin historial ni avisos todavía). Justo después de
+// registrarlo llega con la marca "registrado" y muestra primero la confirmación (boceto 09).
+// Registrar la devolución y eliminar llegan con sus Issues (#11 y #10).
+export default function DetallePrestamo() {
+  const { id = '' } = useParams();
+  const ubicacion = useLocation();
+  const navegar = useNavigate();
+  const recienRegistrado =
+    (ubicacion.state as { registrado?: boolean } | null)?.registrado === true;
+  const [carga, setCarga] = useState<Carga>({ estado: 'cargando' });
+  const [corrigiendo, setCorrigiendo] = useState(false);
+
+  const aplicar = useCallback((respuesta: Respuesta<{ prestamo: Prestamo }>) => {
+    setCarga(
+      respuesta.ok
+        ? { estado: 'listo', prestamo: respuesta.datos.prestamo }
+        : { estado: 'error', mensaje: respuesta.error },
+    );
+  }, []);
+
+  useEffect(() => {
+    const control = new AbortController();
+    void leerPrestamo(id, control.signal).then((respuesta) => {
+      if (!control.signal.aborted) aplicar(respuesta);
+    });
+    return () => control.abort();
+  }, [id, aplicar]);
+
+  async function corregir(cambios: CorreccionPrestamo): Promise<string | null> {
+    const respuesta = await pedir<{ prestamo: Prestamo }>(`/api/prestamos/${id}`, {
+      metodo: 'PATCH',
+      cuerpo: cambios,
+    });
+    if (!respuesta.ok) return respuesta.error;
+    setCorrigiendo(false);
+    aplicar(respuesta);
+    return null;
+  }
+
+  const volver = (
+    <Link
+      to="/prestamos"
+      className="inline-flex min-h-7 items-center gap-1.5 self-start text-[13.5px] font-semibold text-rl-suave hover:underline"
+    >
+      <Icono nombre="atras" tamano={16} />
+      Préstamos
+    </Link>
+  );
+
+  if (carga.estado === 'cargando') {
+    return (
+      <>
+        <header className="flex flex-col gap-1">{volver}</header>
+        <p className="m-0 text-rl-suave">Cargando el préstamo…</p>
+      </>
+    );
+  }
+
+  if (carga.estado === 'error') {
+    return (
+      <>
+        <header className="flex flex-col gap-1">
+          {volver}
+          <Titulo>Préstamo</Titulo>
+        </header>
+        <div className="flex flex-col items-start gap-2">
+          <Alerta mensaje={carga.mensaje} />
+          <Boton variante="texto" onClick={() => void leerPrestamo(id).then(aplicar)}>
+            Reintentar
+          </Boton>
+        </div>
+      </>
+    );
+  }
+
+  const { prestamo } = carga;
+  const estado = estadoDe(prestamo, hoyLocal());
+  const abierto = prestamo.fechaDevolucion === null;
+
+  if (recienRegistrado) {
+    return (
+      <Confirmacion
+        prestamo={prestamo}
+        alVer={() => void navegar(ubicacion.pathname, { replace: true, state: null })}
+      />
+    );
+  }
+
+  return (
+    <>
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div className="flex flex-col gap-1">
+          {volver}
+          <Titulo>Préstamo {comprobante(prestamo.id)}</Titulo>
+        </div>
+        <PildoraPrestamo estado={estado} />
+      </header>
+
+      <div className="flex flex-wrap items-start gap-5.5">
+        <section
+          aria-label="Equipo"
+          className="flex min-w-0 flex-[1_1_260px] flex-col overflow-hidden rounded-[10px] border border-rl-linea bg-white"
+        >
+          <p className="m-0 pt-4 text-center font-datos text-[13px] tracking-[0.14em] text-rl-suave uppercase">
+            {mayusculaInicial(prestamo.equipo.tipo)}
+          </p>
+          <p className="m-0 pb-4 text-center font-display text-[110px] leading-none font-black text-acento [font-stretch:66%]">
+            {dosCifras(prestamo.equipo.numero)}
+          </p>
+          <p
+            className={`m-0 px-4 py-3 ${estado.tipo === 'tarde' ? 'bg-[#ff8257]' : 'bg-rl-celeste'}`}
+          >
+            <strong className="block">{prestamo.persona}</strong>
+            <span className="text-[13.5px]">{textoEstado(estado)}</span>
+          </p>
+        </section>
+
+        <div className="flex min-w-0 flex-[3_1_460px] flex-col gap-4">
+          <section className="flex flex-col gap-4 rounded-[10px] border border-rl-linea bg-white p-[22px]">
+            <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-4">
+              <Dato titulo="Responsable">{prestamo.persona}</Dato>
+              <Dato titulo="Fecha de salida">{fechaCorta(prestamo.fechaSalida)}</Dato>
+              <Dato titulo="Fecha prevista">{fechaCorta(prestamo.fechaPrevista)}</Dato>
+              <Dato titulo="Devolución real">
+                {prestamo.fechaDevolucion ? fechaCorta(prestamo.fechaDevolucion) : 'Sin registrar'}
+              </Dato>
+            </dl>
+            {abierto && (
+              <div className="flex flex-wrap gap-3 border-t border-rl-linea pt-4">
+                <Boton variante="texto" onClick={() => setCorrigiendo(true)}>
+                  <Icono nombre="lapiz" tamano={17} />
+                  Corregir fecha o nota
+                </Boton>
+              </div>
+            )}
+          </section>
+
+          <section className="flex flex-col gap-2 rounded-[10px] border border-rl-linea bg-white p-[22px]">
+            <Dato titulo="Nota">{prestamo.nota ?? 'Sin nota'}</Dato>
+            <p className="m-0 text-[13.5px] text-rl-suave">
+              Registrado por {prestamo.registradoPor} · {nombreDe(prestamo.equipo)}
+            </p>
+          </section>
+        </div>
+      </div>
+
+      {corrigiendo && (
+        <DialogoCorregir
+          prestamo={prestamo}
+          alEnviar={corregir}
+          alCerrar={() => setCorrigiendo(false)}
+        />
+      )}
+    </>
+  );
+}
+
+function Dato({ titulo, children }: { titulo: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="font-datos text-[11.5px] tracking-[0.1em] text-rl-suave uppercase">
+        {titulo}
+      </dt>
+      <dd className="m-0 mt-0.5 font-semibold">{children}</dd>
+    </div>
+  );
+}
+
+// Confirmación al registrar (boceto 09). "Ver préstamo" quita la marca y deja el detalle; al
+// recargar la página también se ve el detalle.
+function Confirmacion({ prestamo, alVer }: { prestamo: Prestamo; alVer: () => void }) {
+  const equipo = nombreDe(prestamo.equipo);
+  return (
+    <div className="flex flex-wrap items-center gap-x-12 gap-y-8 py-6">
+      <div className="flex min-w-0 flex-[1_1_360px] flex-col gap-4">
+        <Titulo>Préstamo registrado</Titulo>
+        <p className="m-0 text-[17px]">
+          {prestamo.persona} es ahora responsable de {equipo} hasta el{' '}
+          {fechaCorta(prestamo.fechaPrevista)}.
+        </p>
+        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+          <li className="flex items-center gap-2">
+            <span className="text-emerald-700">
+              <Icono nombre="check" tamano={17} />
+            </span>
+            {equipo} ya no aparece como disponible
+          </li>
+        </ul>
+        <div className="flex flex-wrap items-center gap-3">
+          <Boton onClick={alVer}>Ver préstamo</Boton>
+          <Link
+            to="/prestamos/nuevo"
+            className="inline-flex min-h-11 items-center rounded-lg border border-acento px-[18px] text-[14.5px] font-semibold text-acento hover:bg-rl-hover"
+          >
+            Registrar otro
+          </Link>
+          <Link
+            to="/prestamos"
+            className="px-3 text-[14.5px] font-semibold text-acento hover:underline"
+          >
+            Volver a préstamos
+          </Link>
+        </div>
+      </div>
+      <div className="min-w-0 flex-[1_1_320px]">
+        <Comprobante
+          id={prestamo.id}
+          equipo={equipo}
+          persona={prestamo.persona}
+          entrega={prestamo.registradoPor}
+          fechaSalida={prestamo.fechaSalida}
+          fechaPrevista={prestamo.fechaPrevista}
+        />
+      </div>
+    </div>
+  );
+}
