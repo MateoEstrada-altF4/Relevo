@@ -15,9 +15,14 @@ describe('tokens de sesión', () => {
     assert.deepEqual(await leerToken(token), { id: 42, huella: HUELLA });
   });
 
-  test('un token con el último carácter alterado se rechaza', async () => {
+  test('un token con un carácter de la firma alterado se rechaza', async () => {
     const token = await firmarToken(42, HUELLA);
-    const alterado = token.slice(0, -1) + (token.endsWith('A') ? 'B' : 'A');
+    // No el último carácter: una firma de 256 bits ocupa 43 caracteres base64url y el último
+    // solo usa 4 de sus 6 bits. Cambiarlo a otro que difiere solo en los bits sobrantes deja los
+    // mismos bytes y el token seguiría siendo válido (la prueba fallaba cerca del 5 % de las
+    // veces). Uno del medio de la firma siempre cambia los bytes.
+    const i = token.length - 10;
+    const alterado = token.slice(0, i) + (token[i] === 'A' ? 'B' : 'A') + token.slice(i + 1);
     assert.equal(await leerToken(alterado), null);
   });
 
