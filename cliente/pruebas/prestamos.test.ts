@@ -5,9 +5,11 @@ import {
   comprobante,
   diasEntre,
   estadoDe,
+  fechasIniciales,
   hoyLocal,
   sumarDias,
   textoEstado,
+  ventanaSalida,
 } from '../src/prestamos.ts';
 import type { Prestamo } from '../src/prestamos.ts';
 
@@ -87,5 +89,18 @@ describe('búsqueda y comprobante', () => {
     assert.equal(comprobante(148), 'PR-0148');
     assert.equal(comprobante(12345), 'PR-12345');
     assert.equal(comprobante(null), 'PR-····');
+  });
+});
+
+describe('formulario de registro', () => {
+  test('la salida puede ser de hoy o de los 7 días anteriores', () => {
+    assert.deepEqual(ventanaSalida('2026-12-03'), { min: '2026-11-26', max: '2026-12-03' });
+  });
+
+  test('por defecto sale hoy y vuelve en una semana', () => {
+    assert.deepEqual(fechasIniciales('2026-12-28'), {
+      salida: '2026-12-28',
+      prevista: '2027-01-04',
+    });
   });
 });

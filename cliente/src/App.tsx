@@ -23,10 +23,10 @@ function temaDe(sesion: Sesion): 'neutro' | Rol {
 
 // Qué dibuja cada sección de la barra lateral. Una sección que un rol no tiene en SECCIONES no
 // recibe ruta, así que su dirección lleva al inicio de ese rol.
-const CONTENIDO: Record<string, ReactNode> = {
-  '/equipos': <Equipos />,
-  '/inventario': <Inventario />,
-  '/prestamos': <SeccionPrestamos />,
+const CONTENIDO: Record<string, (usuario: UsuarioSesion) => ReactNode> = {
+  '/equipos': () => <Equipos />,
+  '/inventario': () => <Inventario />,
+  '/prestamos': (usuario) => <SeccionPrestamos usuario={usuario} />,
 };
 
 // Sin sesión vigente, pantallaPara decide qué se ve (cargando, login o cambio de contraseña) SIN
@@ -118,7 +118,11 @@ function RutasConBarraLateral({ usuario }: { usuario: UsuarioSesion }) {
   return (
     <Routes>
       {SECCIONES[usuario.rol].map((seccion) => (
-        <Route key={seccion.ruta} path={`${seccion.ruta}/*`} element={CONTENIDO[seccion.ruta]} />
+        <Route
+          key={seccion.ruta}
+          path={`${seccion.ruta}/*`}
+          element={CONTENIDO[seccion.ruta](usuario)}
+        />
       ))}
       <Route path="*" element={<Navigate to={inicioDe(usuario.rol)} replace />} />
     </Routes>

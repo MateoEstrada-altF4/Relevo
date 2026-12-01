@@ -88,3 +88,18 @@ export function coincide(prestamo: Prestamo, busqueda: string): boolean {
 export function comprobante(id: number | null): string {
   return id === null ? 'PR-····' : `PR-${String(id).padStart(4, '0')}`;
 }
+
+// Cuántos días atrás puede ser la salida (anotar tarde un préstamo que ya ocurrió). Es el mismo
+// límite del servidor (servidor/src/prestamos/modelo.ts).
+export const DIAS_ATRAS_SALIDA = 7;
+// Duración que propone el formulario.
+const DIAS_POR_DEFECTO = 7;
+
+// Fechas que el formulario deja elegir como salida: de hace 7 días a hoy.
+export function ventanaSalida(hoy: string): { min: string; max: string } {
+  return { min: sumarDias(hoy, -DIAS_ATRAS_SALIDA), max: hoy };
+}
+
+export function fechasIniciales(hoy: string): { salida: string; prevista: string } {
+  return { salida: hoy, prevista: sumarDias(hoy, DIAS_POR_DEFECTO) };
+}
