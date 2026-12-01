@@ -269,7 +269,8 @@ export type ResultadoEliminacion = 'eliminado' | 'no-existe' | 'devuelto';
 // Después, aparte, se borra la persona si ya no tiene préstamos ni cuenta: así un nombre mal
 // escrito no sigue saliendo en las sugerencias de "Recibe". Va aparte porque es limpieza, no
 // parte del rastro. Si otro registro acaba de usar a esa persona (registrarPrestamo toma su fila
-// con "on conflict ... do update"), la base no deja borrarla (llave foránea): se ignora y queda.
+// con "on conflict ... do update"), la base no deja borrarla (llave foránea): se ignora y queda. Cualquier otro fallo de este paso
+// solo se anota en el log: el préstamo ya se eliminó.
 export async function eliminarPrestamo(
   bd: ConsultaBd,
   id: number,
@@ -289,7 +290,8 @@ export async function eliminarPrestamo(
               jsonb_build_object('equipo_id', b.equipo_id, 'persona', pe.nombre,
                                  'fecha_salida', b.fecha_salida::text,
                                  'fecha_prevista', b.fecha_prevista::text,
-                                 'registrado_por', u.nombre)
+                                 'registrado_por', u.nombre,
+                                 'registrado_por_id', b.registrado_por)
          from borrado b
          join persona pe on pe.id = b.persona_id
          join usuario u on u.id = b.registrado_por)
@@ -307,7 +309,12 @@ export async function eliminarPrestamo(
       [rows[0].persona_id],
     );
   } catch (error) {
-    if (codigoDe(error) !== VIOLACION_LLAVE_FORANEA) throw error;
+    // El préstamo ya está borrado y auditado: un fallo de esta limpieza no puede convertirse en
+    // un 500 que haga creer que no se eliminó (el reintento daría 404). Solo se deja en el log.
+    // La llave foránea es lo esperado cuando otro registro acaba de usar a la persona.
+    if (codigoDe(error) !== VIOLACION_LLAVE_FORANEA) {
+      console.error('No se pudo borrar la persona sin uso:', error);
+    }
   }
   return 'eliminado';
 }

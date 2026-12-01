@@ -60,18 +60,22 @@ function Detalle({ id }: { id: string }) {
   }
 
   // Eliminar: solo se llega aquí con un préstamo abierto. Si sale bien, se vuelve a la lista con
-  // un aviso; si el servidor lo rechaza (ya se devolvió, o ya no existe) el error se ve en la ventana.
-  async function eliminar(motivo: string): Promise<string | null> {
+  // un aviso. Si el servidor lo rechaza, el error se ve en la ventana, y la pantalla se pone al
+  // día con lo que pasó: un 404 es que otra persona ya lo eliminó (no hay nada que mostrar:
+  // se vuelve a la lista) y un 409 es que ya se devolvió (se recarga el detalle, que deja de
+  // ofrecer "Eliminar por error").
+  async function eliminar(prestamo: Prestamo, motivo: string): Promise<string | null> {
     const respuesta = await pedir<{ eliminado: boolean }>(urlPrestamo(id), {
       metodo: 'DELETE',
       cuerpo: { motivo },
     });
-    if (!respuesta.ok) return respuesta.error;
-    if (carga.estado === 'listo') {
-      const { prestamo } = carga.datos;
-      const eliminado = `${comprobante(prestamo.id)} · ${nombreDe(prestamo.equipo)}`;
-      void navegar('/prestamos', { state: { eliminado } });
+    if (!respuesta.ok) {
+      if (respuesta.estado === 404) void navegar('/prestamos');
+      else if (respuesta.estado === 409) void recargar();
+      return respuesta.error;
     }
+    const eliminado = `${comprobante(prestamo.id)} · ${nombreDe(prestamo.equipo)}`;
+    void navegar('/prestamos', { state: { eliminado } });
     return null;
   }
 
@@ -179,7 +183,7 @@ function Detalle({ id }: { id: string }) {
       {eliminando && (
         <DialogoEliminarPrestamo
           prestamo={prestamo}
-          alEnviar={eliminar}
+          alEnviar={(motivo) => eliminar(prestamo, motivo)}
           alCerrar={() => setEliminando(false)}
         />
       )}

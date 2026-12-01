@@ -20,7 +20,7 @@ Una sola forma razonable: `DELETE` real más una fila en `auditoria`, en **una s
 ## Servidor
 - `DELETE /api/prestamos/:id` con `{ motivo }`. Roles: encargado y administrador (como el resto de préstamos; el boceto lo muestra al encargado).
 - Una sentencia: borra el préstamo solo si `fecha_devolucion is null`; en la misma sentencia pone el equipo en `disponible` y escribe la auditoría.
-- Datos de la auditoría: `equipo_id`, `persona_id` y nombre, `fecha_salida`, `fecha_prevista`, `registrado_por`.
+- Datos de la auditoría: `equipo_id`, `persona` (el nombre; sin `persona_id`, porque la persona puede borrarse justo después y el id quedaría colgando), `fecha_salida`, `fecha_prevista`, `registrado_por` (el nombre) y `registrado_por_id` (un nombre puede cambiar; el id identifica a la cuenta).
 - **Mi decisión (Mateo puede cambiarla):** si la persona no tiene más préstamos ni cuenta, también se borra, para que un nombre mal escrito no siga en las sugerencias de "Recibe". Va aparte del borrado del préstamo y solo si no queda ninguno que la use, para no chocar con un registro simultáneo.
 - Respuestas: 200 · 400 motivo vacío o solo espacios (máx. 500) · 404 no existe · 409 ya se devolvió. Los avisos del préstamo se borran solos (`ON DELETE CASCADE`).
 - Concurrencia: dos eliminaciones a la vez dejan una sola fila de auditoría (la segunda recibe 404).

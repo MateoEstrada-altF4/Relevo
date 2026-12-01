@@ -532,6 +532,10 @@ describe('/api/prestamos con la base de datos real', () => {
 
     test('elimina, libera el equipo y deja una fila en la auditoría con los datos mínimos', async () => {
       const prestamo = await registrar();
+      const { rows: quien } = await pool.query<{ registrado_por: number }>(
+        `select registrado_por from prestamo where id = $1`,
+        [prestamo.id],
+      );
       const r = await eliminar(prestamo.id, { motivo: '  Escogí el equipo equivocado  ' });
       assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
       assert.equal(await existe(prestamo.id), false);
@@ -547,6 +551,8 @@ describe('/api/prestamos con la base de datos real', () => {
         fecha_salida: prestamo.fechaSalida,
         fecha_prevista: prestamo.fechaPrevista,
         registrado_por: prestamo.registradoPor,
+        // El nombre puede cambiar con el tiempo; el id sigue identificando a la cuenta.
+        registrado_por_id: quien[0].registrado_por,
       });
     });
 
@@ -614,11 +620,16 @@ describe('/api/prestamos con la base de datos real', () => {
           where nombre = $1`,
         [prestamo.persona, `%${ETIQUETA}%`],
       );
-      assert.equal((await eliminar(prestamo.id, { motivo: 'Error' })).estado, 200);
-      assert.equal(await contar('persona', 'nombre = $1', [prestamo.persona]), 1);
-      await pool.query(`update persona set usuario_id = null where nombre = $1`, [
-        prestamo.persona,
-      ]);
+      try {
+        assert.equal((await eliminar(prestamo.id, { motivo: 'Error' })).estado, 200);
+        assert.equal(await contar('persona', 'nombre = $1', [prestamo.persona]), 1);
+      } finally {
+        // Si una aserción falla, la persona no puede quedar ligada a una cuenta de prueba: el
+        // "after" no podría borrar la cuenta (llave foránea).
+        await pool.query(`update persona set usuario_id = null where nombre = $1`, [
+          prestamo.persona,
+        ]);
+      }
     });
 
     test('tres eliminaciones a la vez: una 200, dos 404 y una sola fila de auditoría', async () => {
