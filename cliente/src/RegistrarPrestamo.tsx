@@ -16,13 +16,18 @@ import {
 import EnlaceVolver from './components/EnlaceVolver.tsx';
 import { Icono } from './components/Iconos.tsx';
 import { dosCifras, mayusculaInicial, nombreDe } from './formato.ts';
-import { fechasIniciales, hoyLocal, sumarDias, ventanaSalida } from './prestamos.ts';
+import {
+  DIAS_ATRAS_SALIDA,
+  fechasIniciales,
+  hoyLocal,
+  LARGO_MAX_NOMBRE,
+  LARGO_MAX_NOTA,
+  sumarDias,
+  ventanaSalida,
+} from './prestamos.ts';
 import type { Prestamo } from './prestamos.ts';
 import type { Equipo } from './useEquipos.ts';
 import type { UsuarioSesion } from './useSesion.ts';
-
-const LARGO_MAX_NOMBRE = 100;
-const LARGO_MAX_NOTA = 500;
 
 interface Opciones {
   equipos: Equipo[];
@@ -165,7 +170,7 @@ export default function RegistrarPrestamo({ usuario }: { usuario: UsuarioSesion 
                 requerido
                 min={ventana.min}
                 max={ventana.max}
-                ayuda="Hoy o hasta 7 días atrás."
+                ayuda={`Hoy o hasta ${DIAS_ATRAS_SALIDA} días atrás.`}
               />
               <Campo
                 etiqueta="Fecha prevista de devolución"

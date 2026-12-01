@@ -5,17 +5,16 @@ import { pedir } from './api.ts';
 import Comprobante from './components/Comprobante.tsx';
 import { Boton, ErrorConReintento, Titulo } from './components/Controles.tsx';
 import DialogoCorregir from './components/DialogoCorregir.tsx';
-import type { CorreccionPrestamo } from './components/DialogoCorregir.tsx';
 import EnlaceVolver from './components/EnlaceVolver.tsx';
 import { Icono } from './components/Iconos.tsx';
 import PildoraPrestamo from './components/PildoraPrestamo.tsx';
 import { dosCifras, fechaCorta, mayusculaInicial, nombreDe } from './formato.ts';
-import { comprobante, estadoDe, hoyLocal, textoEstado } from './prestamos.ts';
-import type { Prestamo } from './prestamos.ts';
+import { comprobante, estadoDe, hoyLocal, textoEstado, urlPrestamo } from './prestamos.ts';
+import type { CorreccionPrestamo, Prestamo } from './prestamos.ts';
 import { useCarga } from './useCarga.ts';
 
 function leerPrestamo(id: string, signal: AbortSignal) {
-  return pedir<{ prestamo: Prestamo }>(`/api/prestamos/${encodeURIComponent(id)}`, { signal });
+  return pedir<{ prestamo: Prestamo }>(urlPrestamo(id), { signal });
 }
 
 // Detalle de un préstamo (boceto 11, sin historial ni avisos todavía). Justo después de
@@ -47,7 +46,7 @@ function Detalle({ id }: { id: string }) {
   const [corrigiendo, setCorrigiendo] = useState(false);
 
   async function corregir(cambios: CorreccionPrestamo): Promise<string | null> {
-    const respuesta = await pedir<{ prestamo: Prestamo }>(`/api/prestamos/${id}`, {
+    const respuesta = await pedir<{ prestamo: Prestamo }>(urlPrestamo(id), {
       metodo: 'PATCH',
       cuerpo: cambios,
     });

@@ -1,18 +1,10 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { nombreDe } from '../formato.ts';
-import { comprobante, sumarDias } from '../prestamos.ts';
-import type { Prestamo } from '../prestamos.ts';
+import { comprobante, LARGO_MAX_NOTA, sumarDias } from '../prestamos.ts';
+import type { CorreccionPrestamo, Prestamo } from '../prestamos.ts';
 import { Alerta, AreaTexto, Boton, Campo } from './Controles.tsx';
 import Modal from './Modal.tsx';
-
-const LARGO_MAX_TEXTO = 500;
-
-export interface CorreccionPrestamo {
-  fechaPrevista: string;
-  nota: string | null;
-  motivo: string | null;
-}
 
 // Corregir un préstamo abierto: la fecha prevista y la nota. Si la fecha cambia, el servidor lo
 // anota en la auditoría con el motivo (opcional). `alEnviar` devuelve null si salió bien, o el
@@ -67,7 +59,7 @@ export default function DialogoCorregir({
           valor={nota}
           alCambiar={setNota}
           placeholder="Para qué se presta, accesorios incluidos"
-          maxLength={LARGO_MAX_TEXTO}
+          maxLength={LARGO_MAX_NOTA}
           requerido={false}
         />
         <AreaTexto
@@ -76,7 +68,7 @@ export default function DialogoCorregir({
           alCambiar={setMotivo}
           placeholder="Ejemplo: lo pidió el profesor"
           ayuda="Si cambias la fecha, queda en la auditoría junto con el cambio."
-          maxLength={LARGO_MAX_TEXTO}
+          maxLength={LARGO_MAX_NOTA}
           requerido={false}
         />
         <Alerta mensaje={error} />

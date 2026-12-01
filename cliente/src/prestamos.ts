@@ -83,19 +83,37 @@ export function coincide(prestamo: Prestamo, busqueda: string): boolean {
   return simple(`${nombreDe(prestamo.equipo)} ${prestamo.persona}`).includes(simple(busqueda));
 }
 
+// La dirección de un préstamo en la API. Leer y corregir la usan; el id va codificado porque
+// llega de la URL de la página y podría traer cualquier cosa.
+export function urlPrestamo(id: number | string): string {
+  return `/api/prestamos/${encodeURIComponent(String(id))}`;
+}
+
+// Lo que se envía al corregir un préstamo abierto (PATCH).
+export interface CorreccionPrestamo {
+  fechaPrevista: string;
+  nota: string | null;
+  motivo: string | null;
+}
+
 // Número del comprobante: el id del préstamo con al menos cuatro cifras. Antes de guardar
 // todavía no hay número.
 export function comprobante(id: number | null): string {
   return id === null ? 'PR-····' : `PR-${String(id).padStart(4, '0')}`;
 }
 
-// Cuántos días atrás puede ser la salida (anotar tarde un préstamo que ya ocurrió). Es el mismo
-// límite del servidor (servidor/src/prestamos/modelo.ts).
+// Límites del servidor (servidor/src/prestamos/modelo.ts), copiados aquí en un solo sitio. El
+// formulario los usa para no dejar escribir de más y en sus textos de ayuda; quien decide de
+// verdad es el servidor. Si uno cambia allí, se cambia aquí.
+export const LARGO_MAX_NOMBRE = 100;
+// Vale para la nota y para el motivo de una corrección.
+export const LARGO_MAX_NOTA = 500;
+// Cuántos días atrás puede ser la salida (anotar tarde un préstamo que ya ocurrió).
 export const DIAS_ATRAS_SALIDA = 7;
 // Duración que propone el formulario.
 const DIAS_POR_DEFECTO = 7;
 
-// Fechas que el formulario deja elegir como salida: de hace 7 días a hoy.
+// Fechas que el formulario deja elegir como salida: de hace DIAS_ATRAS_SALIDA días a hoy.
 export function ventanaSalida(hoy: string): { min: string; max: string } {
   return { min: sumarDias(hoy, -DIAS_ATRAS_SALIDA), max: hoy };
 }

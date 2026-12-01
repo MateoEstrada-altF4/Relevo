@@ -9,6 +9,7 @@ import {
   hoyLocal,
   sumarDias,
   textoEstado,
+  urlPrestamo,
   ventanaSalida,
 } from '../src/prestamos.ts';
 import type { Prestamo } from '../src/prestamos.ts';
@@ -89,6 +90,12 @@ describe('búsqueda y comprobante', () => {
     assert.equal(comprobante(148), 'PR-0148');
     assert.equal(comprobante(12345), 'PR-12345');
     assert.equal(comprobante(null), 'PR-····');
+  });
+
+  test('la dirección de un préstamo codifica el id, venga como número o como texto', () => {
+    assert.equal(urlPrestamo(12), '/api/prestamos/12');
+    assert.equal(urlPrestamo('12'), '/api/prestamos/12');
+    assert.equal(urlPrestamo('a/b?c'), '/api/prestamos/a%2Fb%3Fc');
   });
 });
 
