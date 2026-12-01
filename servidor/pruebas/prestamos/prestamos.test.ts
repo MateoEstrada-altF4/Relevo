@@ -396,6 +396,30 @@ describe('/api/prestamos con la base de datos real', () => {
       assert.deepEqual(await auditoriaDe(prestamo.id), []);
     });
 
+    test('varias correcciones a la vez dejan una auditoría encadenada', async () => {
+      const prestamo = await registrar();
+      const fechas = [1, 2, 3, 4, 5, 6].map((dias) => sumarDias(prestamo.fechaPrevista, dias));
+      const respuestas = await Promise.all(
+        fechas.map((fechaPrevista) =>
+          pedir('PATCH', `/api/prestamos/${prestamo.id}`, cookies.encargado, { fechaPrevista }),
+        ),
+      );
+      for (const r of respuestas) assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
+
+      // Cada "antes" tiene que ser el "despues" de la corrección anterior.
+      const filas = (await auditoriaDe(prestamo.id)).map(
+        (fila) =>
+          (fila.datos as { fecha_prevista: { antes: string; despues: string } }).fecha_prevista,
+      );
+      let actual = prestamo.fechaPrevista;
+      for (const { antes, despues } of filas) {
+        assert.equal(antes, actual, JSON.stringify(filas));
+        actual = despues;
+      }
+      const final = await pedir('GET', `/api/prestamos/${prestamo.id}`, cookies.encargado);
+      assert.equal(final.cuerpo?.prestamo?.fechaPrevista, actual);
+    });
+
     test('una fecha prevista que no es posterior a la salida da 400 y nada cambia', async () => {
       const prestamo = await registrar();
       const r = await pedir('PATCH', `/api/prestamos/${prestamo.id}`, cookies.encargado, {

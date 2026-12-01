@@ -177,6 +177,10 @@ export type ResultadoCorreccion =
 // fecha prevista cambia, la misma sentencia deja la fila "corregir_fecha" en la auditoría con
 // la fecha de antes y la de después; cambiar solo la nota no se audita. Que la fecha nueva siga
 // siendo posterior a la salida lo impone la base (prestamo_fechas_ck).
+// El "for update" de la subconsulta "antes" importa cuando llegan dos correcciones a la vez:
+// sin él, la segunda espera a la primera pero lee la fecha de antes de la foto vieja (la del
+// inicio de su sentencia) y la auditoría deja de encadenar. Con él, esa lectura también espera
+// el bloqueo de la fila y ve la fecha que dejó la primera.
 export async function corregirPrestamo(
   bd: ConsultaBd,
   id: number,
@@ -191,7 +195,7 @@ export async function corregirPrestamo(
             set fecha_prevista = coalesce($2::date, p.fecha_prevista),
                 nota = case when $3::boolean then $4::text else p.nota end,
                 actualizado_en = now()
-           from (select id, fecha_prevista from prestamo where id = $1) antes
+           from (select id, fecha_prevista from prestamo where id = $1 for update) antes
           where p.id = antes.id and p.fecha_devolucion is null
          returning p.id, antes.fecha_prevista as antes, p.fecha_prevista as despues),
        aud as (
