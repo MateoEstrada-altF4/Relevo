@@ -9,6 +9,7 @@ import Equipos from './Equipos.tsx';
 import Inventario from './Inventario.tsx';
 import Login from './Login.tsx';
 import { inicioDe, SECCIONES } from './navegacion.ts';
+import type { RutaSeccion } from './navegacion.ts';
 import Shell from './components/Shell.tsx';
 import SeccionPrestamos from './SeccionPrestamos.tsx';
 import { pantallaPara } from './pantalla.ts';
@@ -21,9 +22,10 @@ function temaDe(sesion: Sesion): 'neutro' | Rol {
   return sesion.estado === 'activa' ? sesion.usuario.rol : 'neutro';
 }
 
-// Qué dibuja cada sección de la barra lateral. Una sección que un rol no tiene en SECCIONES no
+// Qué dibuja cada sección de la barra lateral. Con Record<RutaSeccion, ...> TypeScript exige una
+// entrada por cada sección de navegacion.ts. Una sección que un rol no tiene en SECCIONES no
 // recibe ruta, así que su dirección lleva al inicio de ese rol.
-const CONTENIDO: Record<string, (usuario: UsuarioSesion) => ReactNode> = {
+const CONTENIDO: Record<RutaSeccion, (usuario: UsuarioSesion) => ReactNode> = {
   '/equipos': () => <Equipos />,
   '/inventario': () => <Inventario />,
   '/prestamos': (usuario) => <SeccionPrestamos usuario={usuario} />,
@@ -45,48 +47,35 @@ export default function App() {
   let pantalla: ReactNode;
   switch (actual.nombre) {
     case 'con-sesion':
-      if (actual.usuario.rol !== 'usuario') {
-        return (
-          <Shell usuario={actual.usuario} cerrarSesion={cerrarSesion}>
-            <RutasConBarraLateral usuario={actual.usuario} />
-          </Shell>
-        );
-      }
-      // El usuario aún no tiene secciones: ve el estado del servidor en "/".
-      pantalla = (
-        <Routes>
-          <Route
-            path="/"
-            element={
-              <>
-                <BarraDeSesion usuario={actual.usuario} cerrarSesion={cerrarSesion} />
-                <PanelEstado />
-              </>
-            }
-          />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      );
+      pantalla = <AppConSesion usuario={actual.usuario} cerrarSesion={cerrarSesion} />;
       break;
     case 'cargando':
-      pantalla = <p className="mt-8 text-tema-700">Comprobando la sesión…</p>;
+      pantalla = (
+        <Marco>
+          <p className="mt-8 text-tema-700">Comprobando la sesión…</p>
+        </Marco>
+      );
       break;
     case 'login':
       pantalla = (
-        <Centrado>
-          <Login alEnviar={iniciarSesion} vencida={actual.vencida} />
-        </Centrado>
+        <Marco>
+          <Centrado>
+            <Login alEnviar={iniciarSesion} vencida={actual.vencida} />
+          </Centrado>
+        </Marco>
       );
       break;
     case 'cambiar-password':
       pantalla = (
-        <Centrado>
-          <CambiarPassword
-            nombre={actual.usuario.nombre}
-            alEnviar={cambiarPassword}
-            cerrarSesion={cerrarSesion}
-          />
-        </Centrado>
+        <Marco>
+          <Centrado>
+            <CambiarPassword
+              nombre={actual.usuario.nombre}
+              alEnviar={cambiarPassword}
+              cerrarSesion={cerrarSesion}
+            />
+          </Centrado>
+        </Marco>
       );
       break;
     default: {
@@ -97,6 +86,45 @@ export default function App() {
     }
   }
 
+  return pantalla;
+}
+
+// Con sesión: el encargado y el administrador trabajan dentro del Shell (barra lateral). El
+// usuario aún no tiene secciones: ve el estado del servidor en "/".
+function AppConSesion({
+  usuario,
+  cerrarSesion,
+}: {
+  usuario: UsuarioSesion;
+  cerrarSesion: () => Promise<string | null>;
+}) {
+  if (usuario.rol !== 'usuario') {
+    return (
+      <Shell usuario={usuario} cerrarSesion={cerrarSesion}>
+        <RutasConBarraLateral usuario={usuario} />
+      </Shell>
+    );
+  }
+  return (
+    <Marco>
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <>
+              <BarraDeSesion usuario={usuario} cerrarSesion={cerrarSesion} />
+              <PanelEstado />
+            </>
+          }
+        />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Marco>
+  );
+}
+
+// El marco de las pantallas sin barra lateral: la cabecera con el nombre de la aplicación.
+function Marco({ children }: { children: ReactNode }) {
   return (
     <main className="flex min-h-dvh w-full flex-col px-[clamp(16px,3vw,40px)] pb-8">
       <header className="mt-4 overflow-hidden rounded-3xl bg-gradient-to-br from-tema-900 via-tema-600 to-tema-400 text-white shadow-lg shadow-tema-500/25 transition-colors sm:mt-6">
@@ -107,7 +135,7 @@ export default function App() {
           Control de préstamos de equipo
         </p>
       </header>
-      {pantalla}
+      {children}
     </main>
   );
 }

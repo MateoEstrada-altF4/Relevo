@@ -4,8 +4,13 @@ import type { Rol } from './useSesion.ts';
 // Las secciones de la barra lateral de cada rol, en orden. Es también la lista de lo que cada
 // rol puede abrir: App solo crea rutas para estas secciones, así que una dirección de otro rol
 // lleva al inicio. Quien decide de verdad los permisos sigue siendo el servidor.
+// Las secciones que existen. Es un tipo cerrado (no string) para que la lista de qué dibuja cada
+// una (CONTENIDO, en App.tsx) tenga que nombrarlas todas: si se agrega una aquí y se olvida
+// allí, TypeScript lo marca al compilar en vez de fallar al abrirla.
+export type RutaSeccion = '/equipos' | '/inventario' | '/prestamos';
+
 export interface Seccion {
-  ruta: string;
+  ruta: RutaSeccion;
   etiqueta: string;
   icono: NombreIcono;
 }
@@ -23,7 +28,7 @@ export const SECCIONES: Record<Rol, Seccion[]> = {
 };
 
 // Dónde empieza cada rol al entrar (o al abrir "/").
-export function inicioDe(rol: Rol): string {
+export function inicioDe(rol: Rol): RutaSeccion | '/' {
   switch (rol) {
     case 'administrador':
       return '/equipos';
