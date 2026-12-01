@@ -70,7 +70,12 @@ export default function Prestamos() {
                     // Toda la fila abre el detalle; el enlace del nombre es el camino con teclado.
                     <tr
                       key={prestamo.id}
-                      onClick={() => void navegar(`/prestamos/${prestamo.id}`)}
+                      onClick={(evento) => {
+                        // Un clic en el enlace del nombre ya navega (o abre otra pestaña con
+                        // Ctrl): la fila no debe navegar otra vez, o "atrás" necesitaría dos clics.
+                        if ((evento.target as Element).closest('a')) return;
+                        void navegar(`/prestamos/${prestamo.id}`);
+                      }}
                       className="min-h-[62px] cursor-pointer border-b border-rl-linea last:border-b-0 hover:bg-rl-hover"
                     >
                       <td className="px-[18px] py-4">

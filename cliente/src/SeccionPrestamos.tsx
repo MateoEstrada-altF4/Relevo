@@ -1,4 +1,4 @@
-import { Route, Routes } from 'react-router';
+import { Navigate, Route, Routes } from 'react-router';
 import DetallePrestamo from './DetallePrestamo.tsx';
 import Prestamos from './Prestamos.tsx';
 import RegistrarPrestamo from './RegistrarPrestamo.tsx';
@@ -13,6 +13,8 @@ export default function SeccionPrestamos({ usuario }: { usuario: UsuarioSesion }
       <Route index element={<Prestamos />} />
       <Route path="nuevo" element={<RegistrarPrestamo usuario={usuario} />} />
       <Route path=":id" element={<DetallePrestamo />} />
+      {/* Cualquier otra dirección dentro de la sección vuelve a la lista. */}
+      <Route path="*" element={<Navigate to="/prestamos" replace />} />
     </Routes>
   );
 }

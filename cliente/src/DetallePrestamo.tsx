@@ -29,8 +29,14 @@ export default function DetallePrestamo() {
   const { id = '' } = useParams();
   const ubicacion = useLocation();
   const navegar = useNavigate();
-  const recienRegistrado =
-    (ubicacion.state as { registrado?: boolean } | null)?.registrado === true;
+  const conMarca = (ubicacion.state as { registrado?: boolean } | null)?.registrado === true;
+  // La marca se copia a un estado propio y se borra enseguida del historial: el navegador
+  // guarda el "state" de cada entrada y lo devuelve al recargar o al volver atrás, y entonces
+  // la confirmación saldría otra vez. Así solo se ve justo después de registrar.
+  const [recienRegistrado, setRecienRegistrado] = useState(conMarca);
+  useEffect(() => {
+    if (conMarca) void navegar(ubicacion.pathname, { replace: true, state: null });
+  }, [conMarca, navegar, ubicacion.pathname]);
   const [carga, setCarga] = useState<Carga>({ estado: 'cargando' });
   const [corrigiendo, setCorrigiendo] = useState(false);
 
@@ -102,12 +108,7 @@ export default function DetallePrestamo() {
   const abierto = prestamo.fechaDevolucion === null;
 
   if (recienRegistrado) {
-    return (
-      <Confirmacion
-        prestamo={prestamo}
-        alVer={() => void navegar(ubicacion.pathname, { replace: true, state: null })}
-      />
-    );
+    return <Confirmacion prestamo={prestamo} alVer={() => setRecienRegistrado(false)} />;
   }
 
   return (
