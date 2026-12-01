@@ -15,7 +15,9 @@ export interface UsuarioSesion {
   debeCambiarPassword: boolean;
 }
 
-const SIN_SESION = { error: 'Inicia sesión para continuar' };
+// El código SIN_SESION distingue este 401 de los otros (login o contraseña actual incorrectos):
+// con él, el cliente sabe que la sesión venció y vuelve al inicio de sesión.
+const SIN_SESION = { error: 'Inicia sesión para continuar', codigo: 'SIN_SESION' };
 const SIN_PERMISO = { error: 'No tienes permiso para esto' };
 const DEBE_CAMBIAR = { error: 'Debes cambiar tu contraseña', codigo: 'CAMBIAR_PASSWORD' };
 

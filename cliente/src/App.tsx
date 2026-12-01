@@ -51,7 +51,7 @@ export default function App() {
     case 'login':
       pantalla = (
         <Centrado>
-          <Login alEnviar={iniciarSesion} />
+          <Login alEnviar={iniciarSesion} vencida={actual.vencida} />
         </Centrado>
       );
       break;

@@ -73,10 +73,12 @@ describe('middlewares de autenticación y roles', () => {
     await pool.end();
   });
 
-  test('sin cookie responde 401', async () => {
+  test('sin cookie responde 401 con el código SIN_SESION', async () => {
     const { estado, cuerpo } = await pedir(url, '/libre');
     assert.equal(estado, 401);
-    assert.deepEqual(cuerpo, { error: 'Inicia sesión para continuar' });
+    // El código distingue "no hay sesión" de los otros 401 (login o contraseña actual
+    // incorrectos): el cliente solo vuelve al inicio de sesión con este.
+    assert.deepEqual(cuerpo, { error: 'Inicia sesión para continuar', codigo: 'SIN_SESION' });
   });
 
   test('una cookie con basura, vacía o enorme responde 401, nunca 500', async () => {
@@ -95,8 +97,9 @@ describe('middlewares de autenticación y roles', () => {
 
   test('un token válido de una cuenta inactiva responde 401', async () => {
     const cuenta = await crearUsuarioDePrueba(pool, 'middleware', { activo: false });
-    const { estado } = await pedir(url, '/libre', await conSesion(cuenta.id));
+    const { estado, cuerpo } = await pedir(url, '/libre', await conSesion(cuenta.id));
     assert.equal(estado, 401);
+    assert.equal(cuerpo?.codigo, 'SIN_SESION');
   });
 
   test('un token de un usuario que ya no existe responde 401', async () => {

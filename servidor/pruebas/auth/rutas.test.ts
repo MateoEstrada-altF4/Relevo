@@ -200,6 +200,7 @@ describe('rutas /api/auth con la base de datos real', () => {
       '',
     );
     assert.equal(sinSesion.estado, 401);
+    assert.equal(sinSesion.cuerpo?.codigo, 'SIN_SESION');
 
     const actualMala = await cambiar({
       passwordActual: 'no-es-esta',

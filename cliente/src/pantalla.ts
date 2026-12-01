@@ -4,7 +4,7 @@ import type { Sesion, UsuarioSesion } from './useSesion.ts';
 // Así App no tiene que volver a preguntar si la sesión está activa.
 export type Pantalla =
   | { nombre: 'cargando' }
-  | { nombre: 'login' }
+  | { nombre: 'login'; vencida: boolean }
   | { nombre: 'cambiar-password'; usuario: UsuarioSesion }
   | { nombre: 'equipos'; usuario: UsuarioSesion }
   | { nombre: 'inventario'; usuario: UsuarioSesion }
@@ -16,7 +16,7 @@ export type Pantalla =
 // servidor. Es una función pura: se prueba con sesiones sueltas, sin React.
 export function pantallaPara(sesion: Sesion): Pantalla {
   if (sesion.estado === 'cargando') return { nombre: 'cargando' };
-  if (sesion.estado === 'sin-sesion') return { nombre: 'login' };
+  if (sesion.estado === 'sin-sesion') return { nombre: 'login', vencida: sesion.vencida === true };
   const { usuario } = sesion;
   if (sesion.debeCambiarPassword) return { nombre: 'cambiar-password', usuario };
   switch (usuario.rol) {

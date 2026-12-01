@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { pantallaPara } from '../src/pantalla.ts';
+import { sesionTrasVencer } from '../src/useSesion.ts';
 import type { Rol, Sesion } from '../src/useSesion.ts';
 
 // Qué pantalla corresponde a cada sesión, con sesiones sueltas: sin React ni servidor.
@@ -36,5 +37,24 @@ describe('pantallaPara', () => {
     for (const rol of ['administrador', 'encargado', 'usuario'] as const) {
       assert.equal(pantallaPara(activa(rol, true)).nombre, 'cambiar-password', rol);
     }
+  });
+});
+
+describe('sesión vencida', () => {
+  test('una sesión activa que vence pasa al login con el aviso', () => {
+    const vencida = sesionTrasVencer(activa('administrador'));
+    assert.deepEqual(vencida, { estado: 'sin-sesion', vencida: true });
+    assert.deepEqual(pantallaPara(vencida), { nombre: 'login', vencida: true });
+  });
+
+  test('sin sesión activa no hay nada que vencer: el estado no cambia', () => {
+    // Al abrir la página sin cookie, /api/auth/yo responde 401: eso no es una sesión vencida.
+    for (const sesion of [{ estado: 'cargando' }, { estado: 'sin-sesion' }] as const) {
+      assert.equal(sesionTrasVencer(sesion), sesion);
+    }
+  });
+
+  test('el login normal no muestra el aviso', () => {
+    assert.deepEqual(pantallaPara({ estado: 'sin-sesion' }), { nombre: 'login', vencida: false });
   });
 });

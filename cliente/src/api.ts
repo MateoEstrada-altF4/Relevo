@@ -1,7 +1,6 @@
 // Las llamadas del cliente al servidor pasan por aquí: los encabezados JSON, la traducción de
 // los errores a un mensaje para la persona y el caso "el servidor no respondió" se escriben una
-// sola vez. Es también el lugar donde se tratará una sesión vencida (un 401 en cualquier ruta),
-// pendiente en su propio issue.
+// sola vez. Es también donde se detecta una sesión vencida, para cualquier ruta.
 
 export const SIN_RESPUESTA = 'Sin respuesta del servidor';
 export const RESPUESTA_INESPERADA = 'Respuesta inesperada del servidor';
@@ -14,11 +13,27 @@ interface Opciones {
   signal?: AbortSignal;
 }
 
+// Quienes quieren enterarse de que la sesión venció (useSesion, para volver al login).
+// pedir() no sabe nada de React: solo avisa, y cada oyente decide qué hacer.
+const oyentesSesionVencida = new Set<() => void>();
+
+// Registra un oyente y devuelve la función para dejar de escuchar (útil en un useEffect).
+export function alVencerLaSesion(oyente: () => void): () => void {
+  oyentesSesionVencida.add(oyente);
+  return () => oyentesSesionVencida.delete(oyente);
+}
+
 // Traduce la respuesta de error del servidor a un mensaje para la persona.
+// Si es un 401 con el código SIN_SESION, avisa además de que la sesión venció. No basta con
+// el 401: el servidor también lo usa para un login o una contraseña actual incorrectos, y en
+// esos casos hay que mostrar el mensaje en el formulario, no echar a la persona.
 async function mensajeDeError(respuesta: Response): Promise<string> {
   if (respuesta.status === 503) return 'El servidor no está disponible';
   try {
-    const cuerpo = (await respuesta.json()) as { error?: string };
+    const cuerpo = (await respuesta.json()) as { error?: string; codigo?: string };
+    if (respuesta.status === 401 && cuerpo.codigo === 'SIN_SESION') {
+      for (const oyente of oyentesSesionVencida) oyente();
+    }
     if (cuerpo.error) return cuerpo.error;
   } catch {
     // El cuerpo no era JSON: se usa el mensaje genérico de abajo.
