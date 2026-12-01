@@ -457,15 +457,26 @@ El usuario sigue viendo el estado del servidor en `/`, y cualquier otra direcci�
 Siguen los bocetos 07, 09, 10, 11 y 20.
 
 - **Lista:** equipo, con quién está, salida, vencimiento y estado («Quedan 3 días», «Vence hoy», «2 días tarde», «Devuelto»), calculado con la fecha **local** de quien mira. Buscador por equipo o persona sin importar mayúsculas ni acentos.
-- **Registrar:** los equipos disponibles como fichas, «Recibe» con sugerencias de los nombres existentes, fechas con su ventana permitida y una vista previa del comprobante (`PR-····` hasta guardar). El botón se desactiva mientras se envía, así que un doble clic no registra dos veces. Si alguien se adelantó con el equipo, se muestra el 409 y se recargan los disponibles.
+- **Registrar:** los equipos disponibles como fichas, «Recibe» con sugerencias de los nombres existentes, fechas con su ventana permitida y una vista previa del comprobante (`PR-····` hasta guardar). El botón se desactiva mientras se envía, así que un doble clic no registra dos veces. Si alguien se adelantó con el equipo, sale la ventana «acaba de salir» (ver abajo) y se recargan los disponibles.
 - **Confirmación:** justo después de registrar, el detalle muestra primero «Préstamo registrado» con el comprobante. «Ver préstamo» la quita; al recargar también se ve el detalle normal.
 - **Detalle:** número grande del equipo, responsable, fechas, nota y quién lo registró. «Corregir fecha o nota» abre una ventana con la fecha prevista, la nota y el motivo. «Registrar devolución» y «Eliminar» llegan con los Issues #11 y #10.
 
-Capturas: `docs/capturas/17-prestamos.jpg`, `18-registrar-prestamo.jpg`, `19-prestamo-registrado.jpg` y `20-detalle-prestamo.jpg`.
+Capturas: `docs/capturas/17-prestamos.jpg`, `18-registrar-prestamo.jpg`, `19-prestamo-registrado.jpg`, `20-detalle-prestamo.jpg` y `21-alguien-se-adelanto.jpg`.
+
+### Un equipo, un préstamo abierto (Issue #9)
+Es la regla que nunca se recorta: si un equipo pudiera tener dos préstamos abiertos, tendría dos responsables y Relevo dejaría de saber quién lo tiene.
+
+- **Quién la garantiza.** Dos barreras: la sentencia única de `registrarPrestamo`, que solo pasa el equipo a `prestado` si estaba `disponible` (de dos registros a la vez, el segundo espera al primero y ya no lo encuentra libre), y el índice único parcial `prestamo_abierto_uk` (`prestamo (equipo_id) where fecha_devolucion is null`), la última barrera en la base. Si salta el índice (23505), se responde igual que en el otro caso.
+- **El 409 dice quién se adelantó.** Si el equipo ya tiene un préstamo abierto, la respuesta trae, además del mismo `error`, `conflicto: { prestamoId, persona, registradoPor, creadoEn }`. Si el equipo no está libre por otro motivo (mantenimiento, de baja), no hay préstamo que señalar y `conflicto` no va.
+- **`pedir()` deja pasar el cuerpo de un error** en `cuerpo`, y `leerConflicto()` (en `cliente/src/prestamos.ts`) lo comprueba: si falta o viene con otra forma, la pantalla muestra la línea roja de siempre.
+- **La ventana «Laptop 09 acaba de salir»** (boceto 08): quién lo registró y hace cuánto (`haceCuanto()`: «hace unos segundos», «hace 3 minutos» o el día y la hora locales), para quién, y tu intento tachado. Se abre **después** de recargar la lista, así que «La lista de equipos disponibles ya está actualizada» es verdad. «Ver préstamo actual» abre el préstamo que ganó; «Elegir otro equipo», la X, Escape o un clic fuera la cierran y dejan escritos el nombre, las fechas y la nota.
+- Debajo de la vista previa, el aviso «El equipo se reserva cuando confirmas»: elegir un equipo no lo aparta, solo confirmar.
 
 ### Pruebas
-`servidor/pruebas/prestamos/validacion.test.ts` (14 pruebas): el nombre normalizado, la ventana de la salida con su margen, el orden de las fechas, fechas que no existen, el equipo, los largos máximos, la corrección (sin nada que corregir, vaciar la nota, sin límite hacia atrás) y el id de la URL.
+`servidor/pruebas/prestamos/validacion.test.ts` (13 pruebas): el nombre normalizado, la ventana de la salida con su margen, el orden de las fechas, fechas que no existen, el equipo, los largos máximos y la corrección (sin nada que corregir, vaciar la nota, sin límite hacia atrás). El id de la URL se prueba una sola vez para todas las rutas, en `servidor/pruebas/validacion.test.ts`.
 
-`servidor/pruebas/prestamos/prestamos.test.ts` (17 pruebas, con la base real): permisos de cada rol, registrar (persona nueva y reutilizada con otras mayúsculas, equipo prestado, en mantenimiento, de baja o inexistente sin dejar rastro, la regla de la última devolución), consultar (lista, detalle, 404) y corregir (una sola fila de auditoría con antes y después, sin rastro si la fecha no cambia o solo cambia la nota, 400 con fechas al revés, 409 si ya se devolvió).
+`servidor/pruebas/prestamos/prestamos.test.ts` (20 pruebas, con la base real): permisos de cada rol, registrar (persona nueva y reutilizada con otras mayúsculas, equipo prestado, en mantenimiento, de baja o inexistente sin dejar rastro, la regla de la última devolución, dos registros a la vez con el mismo nombre nuevo, y **cinco registros a la vez del mismo equipo**: uno 201, cuatro 409 que señalan al ganador, un solo préstamo abierto y ninguna persona de más), consultar (lista, detalle, 404) y corregir (una sola fila de auditoría con antes y después, sin rastro si la fecha no cambia o solo cambia la nota, 400 con fechas al revés, 409 si ya se devolvió, y **varias correcciones a la vez** con la auditoría encadenada).
+
+`cliente/pruebas/prestamos.test.ts` y `cliente/pruebas/api.test.ts`: `leerConflicto` (acepta el conflicto y rechaza formas raras), `haceCuanto` (segundos, minutos, fecha con hora, y reloj atrasado) y que `pedir()` deje pasar el cuerpo de un error. La ventana se comprobó en el navegador.
 
 `cliente/pruebas/` (17 pruebas nuevas): la fecha local frente a la UTC, sumar y restar días cruzando meses y años, el estado y su texto en singular y plural, la búsqueda sin acentos, el número del comprobante, la ventana del formulario y la navegación de cada rol.
