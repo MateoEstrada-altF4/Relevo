@@ -93,8 +93,12 @@ export type ResultadoRegistro =
 // atómica. Las partes:
 //   eq:    pasa el equipo a "prestado" solo si estaba disponible y si ninguna devolución suya
 //          es posterior a la salida (el historial de un equipo nunca se solapa).
-//   nueva: crea la persona si no existía (su nombre es único sin distinguir mayúsculas).
-//   per:   la persona recién creada o la que ya existía.
+//   per:   crea la persona si no existía (su nombre es único sin distinguir mayúsculas) y
+//          devuelve su id. Si ya existía, "do update" la deja como estaba (conserva cómo se
+//          escribió la primera vez) pero, a diferencia de "do nothing", devuelve su id. Esto
+//          importa cuando otra petición crea el mismo nombre al mismo tiempo: la fila de la otra
+//          no se vería con un select aparte dentro de esta sentencia, y el préstamo quedaría
+//          sin persona.
 export async function registrarPrestamo(
   bd: ConsultaBd,
   datos: DatosPrestamoNuevo,
@@ -109,15 +113,10 @@ export async function registrarPrestamo(
             and not exists (select 1 from prestamo
                              where equipo_id = $1 and fecha_devolucion > $3::date)
          returning id),
-       nueva as (
-         insert into persona (nombre) select $2::varchar where exists (select 1 from eq)
-         on conflict ((lower(nombre))) do nothing
-         returning id),
        per as (
-         select id from nueva
-         union all
-         select id from persona where lower(nombre) = lower($2::varchar)
-         limit 1)
+         insert into persona (nombre) select $2::varchar where exists (select 1 from eq)
+         on conflict ((lower(nombre))) do update set nombre = persona.nombre
+         returning id)
        insert into prestamo
          (equipo_id, persona_id, registrado_por, fecha_salida, fecha_prevista, nota)
        select eq.id, (select id from per), $5, $3::date, $4::date, $6 from eq

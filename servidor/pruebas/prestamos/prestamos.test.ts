@@ -267,6 +267,32 @@ describe('/api/prestamos con la base de datos real', () => {
       assert.equal(mismoDia.estado, 201, JSON.stringify(mismoDia.cuerpo));
     });
 
+    test('dos registros a la vez con el mismo nombre nuevo usan la misma persona', async () => {
+      // Otra transacción crea el mismo nombre y no confirma hasta que el registro ya está
+      // esperando por el índice único: así la carrera ocurre siempre, no por casualidad.
+      const nombre = nombreNuevo();
+      const equipoId = await crearEquipo();
+      const otra = await pool.connect();
+      try {
+        await otra.query('begin');
+        await otra.query(`insert into persona (nombre) values ($1)`, [nombre]);
+        const registro = pedir(
+          'POST',
+          '/api/prestamos',
+          cookies.encargado,
+          cuerpoPrestamo(equipoId, { persona: nombre }),
+        );
+        await new Promise((resolver) => setTimeout(resolver, 300));
+        await otra.query('commit');
+        const r = await registro;
+        assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
+        assert.equal(r.cuerpo?.prestamo?.persona, nombre);
+        assert.equal(await contar('persona', 'nombre = $1', [nombre]), 1);
+      } finally {
+        otra.release();
+      }
+    });
+
     test('datos inválidos dan 400 antes de tocar la base', async () => {
       const r = await pedir(
         'POST',
