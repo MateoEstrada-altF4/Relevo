@@ -17,17 +17,20 @@ export function useCarga<T>(leer: (signal: AbortSignal) => Promise<Respuesta<T>>
 
   // El setCarga va dentro del .then: así el estado solo cambia cuando llega la respuesta, nunca
   // en el mismo momento en que el efecto pide los datos.
-  const pedirDatos = useCallback((): Promise<void> => {
+  // Resuelve true si los datos nuevos quedaron en pantalla, y false si la petición falló o la
+  // canceló otra más nueva: así quien recarga sabe si puede decir "ya está actualizada".
+  const pedirDatos = useCallback((): Promise<boolean> => {
     enCurso.current?.abort();
     const control = new AbortController();
     enCurso.current = control;
     return leer(control.signal).then((respuesta) => {
-      if (control.signal.aborted) return;
+      if (control.signal.aborted) return false;
       setCarga(
         respuesta.ok
           ? { estado: 'listo', datos: respuesta.datos }
           : { estado: 'error', mensaje: respuesta.error },
       );
+      return respuesta.ok;
     });
   }, [leer]);
 
@@ -36,9 +39,9 @@ export function useCarga<T>(leer: (signal: AbortSignal) => Promise<Respuesta<T>>
     return () => enCurso.current?.abort();
   }, [pedirDatos]);
 
-  const recargar = useCallback(async () => {
+  const recargar = useCallback(async (): Promise<boolean> => {
     setCarga((actual) => (actual.estado === 'error' ? { estado: 'cargando' } : actual));
-    await pedirDatos();
+    return pedirDatos();
   }, [pedirDatos]);
 
   const poner = useCallback((datos: T) => {

@@ -24,6 +24,12 @@ const TRAZOS = {
   ),
   atras: <path d="M19 12H5M11 6l-6 6 6 6" />,
   check: <path d="M5 12l5 5 9-10" />,
+  reloj: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </>
+  ),
   papelera: (
     <>
       <path d="M4 7h16M10 11v6M14 11v6" />

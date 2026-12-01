@@ -5,7 +5,8 @@
 export const SIN_RESPUESTA = 'Sin respuesta del servidor';
 export const RESPUESTA_INESPERADA = 'Respuesta inesperada del servidor';
 
-export type Respuesta<T> = { ok: true; datos: T } | { ok: false; error: string };
+// En un error, "cuerpo" es el JSON que mandó el servidor (si mandó uno), por si trae más datos.
+export type Respuesta<T> = { ok: true; datos: T } | { ok: false; error: string; cuerpo?: unknown };
 
 interface Opciones {
   metodo?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
@@ -27,18 +28,20 @@ export function alVencerLaSesion(oyente: () => void): () => void {
 // Si es un 401 con el código SIN_SESION, avisa además de que la sesión venció. No basta con
 // el 401: el servidor también lo usa para un login o una contraseña actual incorrectos, y en
 // esos casos hay que mostrar el mensaje en el formulario, no echar a la persona.
-async function mensajeDeError(respuesta: Response): Promise<string> {
-  if (respuesta.status === 503) return 'El servidor no está disponible';
+// Devuelve también el cuerpo JSON tal como llegó: algunos errores traen más que el mensaje (un
+// 409 al registrar un préstamo dice quién se adelantó), y la pantalla que lo sepa leer lo usa.
+async function mensajeDeError(respuesta: Response): Promise<{ error: string; cuerpo?: unknown }> {
+  if (respuesta.status === 503) return { error: 'El servidor no está disponible' };
   try {
     const cuerpo = (await respuesta.json()) as { error?: string; codigo?: string };
     if (respuesta.status === 401 && cuerpo.codigo === 'SIN_SESION') {
       for (const oyente of oyentesSesionVencida) oyente();
     }
-    if (cuerpo.error) return cuerpo.error;
+    return { error: cuerpo.error || 'No se pudo completar la operación', cuerpo };
   } catch {
-    // El cuerpo no era JSON: se usa el mensaje genérico de abajo.
+    // El cuerpo no era JSON: solo el mensaje genérico.
+    return { error: 'No se pudo completar la operación' };
   }
-  return 'No se pudo completar la operación';
 }
 
 // Hace la petición y nunca lanza: devuelve los datos, o el mensaje de error listo para mostrar.
@@ -59,7 +62,7 @@ export async function pedir<T>(
     // fetch solo falla así cuando no hubo respuesta: sin red, servidor apagado o cancelada.
     return { ok: false, error: SIN_RESPUESTA };
   }
-  if (!respuesta.ok) return { ok: false, error: await mensajeDeError(respuesta) };
+  if (!respuesta.ok) return { ok: false, ...(await mensajeDeError(respuesta)) };
   // Leer el cuerpo también puede fallar: la conexión se corta a la mitad, o algo que no es este
   // servidor (un proxy, el servidor de desarrollo) responde 200 con una página HTML. Sin este
   // try, el error escaparía y la pantalla se quedaría esperando para siempre.

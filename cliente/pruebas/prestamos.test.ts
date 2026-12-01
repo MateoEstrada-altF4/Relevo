@@ -6,6 +6,8 @@ import {
   diasEntre,
   estadoDe,
   fechasIniciales,
+  haceCuanto,
+  leerConflicto,
   hoyLocal,
   sumarDias,
   textoEstado,
@@ -109,5 +111,39 @@ describe('formulario de registro', () => {
       salida: '2026-12-28',
       prevista: '2027-01-04',
     });
+  });
+});
+
+describe('conflicto al registrar', () => {
+  const conflicto = {
+    prestamoId: 7,
+    persona: 'Diego Ruiz',
+    registradoPor: 'Paula Herrera',
+    creadoEn: '2026-12-01T15:00:00.000Z',
+  };
+
+  test('leerConflicto acepta el conflicto del servidor y rechaza lo demás', () => {
+    assert.deepEqual(leerConflicto({ error: 'x', conflicto }), conflicto);
+    for (const cuerpo of [
+      undefined,
+      null,
+      'texto',
+      { error: 'x' },
+      { conflicto: { ...conflicto, prestamoId: '7' } },
+      { conflicto: { ...conflicto, persona: undefined } },
+    ]) {
+      assert.equal(leerConflicto(cuerpo), null, JSON.stringify(cuerpo));
+    }
+  });
+
+  test('haceCuanto: segundos, minutos, y fecha con hora más allá de una hora', () => {
+    const desde = '2026-12-01T15:00:00.000Z';
+    const en = (ms: number) => new Date(Date.parse(desde) + ms);
+    assert.equal(haceCuanto(desde, en(12_000)), 'hace unos segundos');
+    // Reloj del cliente atrasado respecto al servidor: nunca "hace -1 minutos".
+    assert.equal(haceCuanto(desde, en(-30_000)), 'hace unos segundos');
+    assert.equal(haceCuanto(desde, en(60_000)), 'hace 1 minuto');
+    assert.equal(haceCuanto(desde, en(59 * 60_000)), 'hace 59 minutos');
+    assert.match(haceCuanto(desde, en(2 * 3_600_000)), /^el \d{1,2} dic 2026 a las \d{2}:\d{2}$/);
   });
 });
