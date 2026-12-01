@@ -1,0 +1,99 @@
+import { z } from 'zod';
+import { leer, MAX_ENTERO_BD } from '../validacion.ts';
+import type { Lectura } from '../validacion.ts';
+import { DIAS_ATRAS_SALIDA, LARGO_MAX_NOMBRE, LARGO_MAX_NOTA, sumarDias } from './modelo.ts';
+
+// Validación de lo que llega en una petición de préstamos, con zod, igual que la de equipos.
+// Se revisa ANTES de consultar la base; los tipos salen de los propios esquemas.
+
+export const MENSAJE_ORDEN_FECHAS = 'La fecha prevista debe ser posterior a la salida';
+export const MENSAJE_VENTANA_SALIDA = `La salida debe ser de hoy o de los últimos ${DIAS_ATRAS_SALIDA} días`;
+
+const MENSAJE_EQUIPO = 'Elige un equipo';
+const MENSAJE_PERSONA = 'Escribe quién recibe el equipo';
+const MENSAJE_NOMBRE_LARGO = `El nombre no puede pasar de ${LARGO_MAX_NOMBRE} caracteres`;
+const MENSAJE_NOTA = `La nota no puede pasar de ${LARGO_MAX_NOTA} caracteres`;
+const MENSAJE_MOTIVO = `El motivo no puede pasar de ${LARGO_MAX_NOTA} caracteres`;
+
+// "AAAA-MM-DD" de una fecha que existe de verdad (rechaza el 2026-02-30).
+const fecha = z.iso.date({ error: 'Las fechas deben ser AAAA-MM-DD' });
+
+// El nombre se recorta y sus espacios repetidos se juntan, sin tocar las mayúsculas: así se
+// guarda como lo escribieron. Que "ana pérez" y "Ana Pérez" sean la misma persona lo decide
+// la base (su nombre es único sin distinguir mayúsculas).
+const persona = z
+  .string({ error: MENSAJE_PERSONA })
+  .transform((texto) => texto.trim().replace(/\s+/g, ' '))
+  .pipe(z.string().min(1, MENSAJE_PERSONA).max(LARGO_MAX_NOMBRE, MENSAJE_NOMBRE_LARGO));
+
+// Texto opcional (nota o motivo): recortado, y vacío o ausente equivale a null.
+function textoOpcional(mensaje: string) {
+  return z
+    .string({ error: mensaje })
+    .trim()
+    .max(LARGO_MAX_NOTA, mensaje)
+    .nullable()
+    .transform((texto) => texto || null);
+}
+
+function esquemaPrestamoNuevo(hoyUtc: string) {
+  // El servidor no sabe en qué zona horaria está quien registra, así que su "hoy" puede ser un
+  // día distinto. Se acepta un día de margen a cada lado; el formulario limita la ventana exacta.
+  const desde = sumarDias(hoyUtc, -(DIAS_ATRAS_SALIDA + 1));
+  const hasta = sumarDias(hoyUtc, 1);
+  return z
+    .object({
+      equipoId: z
+        .number({ error: MENSAJE_EQUIPO })
+        .int(MENSAJE_EQUIPO)
+        .min(1, MENSAJE_EQUIPO)
+        .max(MAX_ENTERO_BD, MENSAJE_EQUIPO),
+      persona,
+      // Las fechas "AAAA-MM-DD" se pueden comparar como texto.
+      fechaSalida: fecha.refine((dia) => dia >= desde && dia <= hasta, MENSAJE_VENTANA_SALIDA),
+      fechaPrevista: fecha,
+      nota: textoOpcional(MENSAJE_NOTA)
+        .optional()
+        .transform((nota) => nota ?? null),
+    })
+    .refine((datos) => datos.fechaPrevista > datos.fechaSalida, {
+      message: MENSAJE_ORDEN_FECHAS,
+      path: ['fechaPrevista'],
+    });
+}
+
+// Corregir un préstamo: la fecha prevista y/o la nota. Un campo ausente no cambia; la nota en
+// null o en blanco se vacía. La fecha nueva no tiene límite hacia atrás (corregir sirve para
+// arreglar registros); que siga siendo posterior a la salida lo comprueba la base.
+const esquemaCorreccion = z
+  .object({
+    fechaPrevista: fecha.optional(),
+    nota: textoOpcional(MENSAJE_NOTA).optional(),
+    motivo: textoOpcional(MENSAJE_MOTIVO)
+      .optional()
+      .transform((motivo) => motivo ?? null),
+  })
+  .refine(
+    (cambios) => cambios.fechaPrevista !== undefined || cambios.nota !== undefined,
+    'No hay nada que corregir',
+  );
+
+export type DatosPrestamoNuevo = z.infer<ReturnType<typeof esquemaPrestamoNuevo>>;
+export type CorreccionPrestamo = z.infer<typeof esquemaCorreccion>;
+
+// `hoyUtc` es la fecha de hoy en UTC ("AAAA-MM-DD"); la ruta la calcula y las pruebas la fijan.
+export function validarPrestamoNuevo(cuerpo: unknown, hoyUtc: string): Lectura<DatosPrestamoNuevo> {
+  return leer(esquemaPrestamoNuevo(hoyUtc), cuerpo);
+}
+
+export function validarCorreccion(cuerpo: unknown): Lectura<CorreccionPrestamo> {
+  return leer(esquemaCorreccion, cuerpo);
+}
+
+// El id de la URL debe ser un entero positivo que quepa en la columna; si no, ese préstamo no
+// puede existir. Devuelve null en ese caso.
+export function leerIdPrestamo(texto: string): number | null {
+  if (!/^\d+$/.test(texto)) return null;
+  const id = Number(texto);
+  return id > 0 && id <= MAX_ENTERO_BD ? id : null;
+}
