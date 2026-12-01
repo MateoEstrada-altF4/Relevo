@@ -2,9 +2,20 @@ import { Router } from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import { autenticar, exigirPasswordVigente, exigirRol, usuarioActual } from '../auth/middleware.ts';
 import type { ConsultaBd } from '../bd.ts';
-import { buscarPrestamo, listarPersonas, listarPrestamos, registrarPrestamo } from './datos.ts';
+import {
+  buscarPrestamo,
+  corregirPrestamo,
+  listarPersonas,
+  listarPrestamos,
+  registrarPrestamo,
+} from './datos.ts';
 import { fechaLegible } from './modelo.ts';
-import { leerIdPrestamo, validarPrestamoNuevo } from './validacion.ts';
+import {
+  leerIdPrestamo,
+  MENSAJE_ORDEN_FECHAS,
+  validarCorreccion,
+  validarPrestamoNuevo,
+} from './validacion.ts';
 
 const NO_EXISTE = { error: 'El préstamo no existe' };
 
@@ -69,6 +80,30 @@ export function crearRutasPrestamos({ bd }: { bd: ConsultaBd }): Router {
       });
     } else {
       res.status(409).json({ error: 'El equipo ya no está disponible' });
+    }
+  });
+
+  // Corregir: la fecha prevista y/o la nota de un préstamo abierto (ver corregirPrestamo).
+  router.patch('/:id', conIdPrestamo, async (req, res) => {
+    const lectura = validarCorreccion(req.body);
+    if ('error' in lectura) {
+      res.status(400).json({ error: lectura.error });
+      return;
+    }
+    const resultado = await corregirPrestamo(
+      bd,
+      idPrestamo(res),
+      lectura.datos,
+      usuarioActual(res).id,
+    );
+    if ('prestamo' in resultado) {
+      res.json({ prestamo: resultado.prestamo });
+    } else if (resultado.problema === 'no-existe') {
+      res.status(404).json(NO_EXISTE);
+    } else if (resultado.problema === 'devuelto') {
+      res.status(409).json({ error: 'El préstamo ya se devolvió y no se puede corregir' });
+    } else {
+      res.status(400).json({ error: MENSAJE_ORDEN_FECHAS });
     }
   });
 

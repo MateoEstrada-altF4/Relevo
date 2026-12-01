@@ -317,4 +317,92 @@ describe('/api/prestamos con la base de datos real', () => {
       assert.ok(r.cuerpo?.personas?.includes(nombre));
     });
   });
+
+  describe('corregir', () => {
+    async function registrar(): Promise<PrestamoJson> {
+      const r = await pedir(
+        'POST',
+        '/api/prestamos',
+        cookies.encargado,
+        cuerpoPrestamo(await crearEquipo()),
+      );
+      assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
+      return r.cuerpo?.prestamo as PrestamoJson;
+    }
+
+    async function auditoriaDe(id: number) {
+      const { rows } = await pool.query<{ motivo: string | null; datos: unknown }>(
+        `select motivo, datos from auditoria
+          where accion = 'corregir_fecha' and registro_id = $1 order by id`,
+        [id],
+      );
+      return rows;
+    }
+
+    test('cambiar la fecha prevista deja una fila en la auditoría con antes y después', async () => {
+      const prestamo = await registrar();
+      const nueva = sumarDias(prestamo.fechaPrevista, 3);
+      const r = await pedir('PATCH', `/api/prestamos/${prestamo.id}`, cookies.administrador, {
+        fechaPrevista: nueva,
+        motivo: 'Lo pidió el profesor',
+      });
+      assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
+      assert.equal(r.cuerpo?.prestamo?.fechaPrevista, nueva);
+      assert.deepEqual(await auditoriaDe(prestamo.id), [
+        {
+          motivo: 'Lo pidió el profesor',
+          datos: { fecha_prevista: { antes: prestamo.fechaPrevista, despues: nueva } },
+        },
+      ]);
+    });
+
+    test('la misma fecha, o solo la nota, no dejan rastro en la auditoría', async () => {
+      const prestamo = await registrar();
+      const mismaFecha = await pedir('PATCH', `/api/prestamos/${prestamo.id}`, cookies.encargado, {
+        fechaPrevista: prestamo.fechaPrevista,
+      });
+      assert.equal(mismaFecha.estado, 200);
+      const soloNota = await pedir('PATCH', `/api/prestamos/${prestamo.id}`, cookies.encargado, {
+        nota: 'Sin mouse',
+      });
+      assert.equal(soloNota.estado, 200);
+      assert.equal(soloNota.cuerpo?.prestamo?.nota, 'Sin mouse');
+      assert.deepEqual(await auditoriaDe(prestamo.id), []);
+    });
+
+    test('una fecha prevista que no es posterior a la salida da 400 y nada cambia', async () => {
+      const prestamo = await registrar();
+      const r = await pedir('PATCH', `/api/prestamos/${prestamo.id}`, cookies.encargado, {
+        fechaPrevista: prestamo.fechaSalida,
+      });
+      assert.equal(r.estado, 400);
+      assert.equal(r.cuerpo?.error, 'La fecha prevista debe ser posterior a la salida');
+      const detalle = await pedir('GET', `/api/prestamos/${prestamo.id}`, cookies.encargado);
+      assert.equal(detalle.cuerpo?.prestamo?.fechaPrevista, prestamo.fechaPrevista);
+      assert.deepEqual(await auditoriaDe(prestamo.id), []);
+    });
+
+    test('un préstamo devuelto no se corrige: 409', async () => {
+      const prestamo = await registrar();
+      await pool.query(
+        `update prestamo set fecha_devolucion = fecha_salida,
+                devolucion_registrada_por = registrado_por where id = $1`,
+        [prestamo.id],
+      );
+      const r = await pedir('PATCH', `/api/prestamos/${prestamo.id}`, cookies.encargado, {
+        nota: 'tarde',
+      });
+      assert.equal(r.estado, 409);
+      assert.equal(r.cuerpo?.error, 'El préstamo ya se devolvió y no se puede corregir');
+    });
+
+    test('un préstamo inexistente da 404 y el usuario recibe 403', async () => {
+      const cuerpo = { nota: 'x' };
+      assert.equal(
+        (await pedir('PATCH', '/api/prestamos/999999999', cookies.encargado, cuerpo)).estado,
+        404,
+      );
+      assert.equal((await pedir('PATCH', '/api/prestamos/1', cookies.usuario, cuerpo)).estado, 403);
+    });
+  });
 });
