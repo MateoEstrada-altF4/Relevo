@@ -1,0 +1,320 @@
+import assert from 'node:assert/strict';
+import { randomInt, randomUUID } from 'node:crypto';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { after, before, describe, test } from 'node:test';
+import type pg from 'pg';
+import type { Rol } from '../../src/auth/usuarios.ts';
+import { crearApp } from '../../src/app.ts';
+import { crearPool } from '../../src/bd.ts';
+import { sumarDias } from '../../src/prestamos/modelo.ts';
+import { borrarUsuariosDePrueba, crearUsuarioDePrueba } from '../ayudas.ts';
+
+const ETIQUETA = 'prestamos';
+const LIMITE_ALTO = { maximo: 1000, ventanaMs: 60_000 };
+// Equipos y personas de prueba llevan estos prefijos para poder borrarlos al final.
+const PREFIJO_SERIE = 'prueba-prestamos-';
+const PREFIJO_PERSONA = 'Persona prueba prestamos';
+
+interface PrestamoJson {
+  id: number;
+  equipo: { id: number; tipo: string; numero: number };
+  persona: string;
+  fechaSalida: string;
+  fechaPrevista: string;
+  fechaDevolucion: string | null;
+  nota: string | null;
+  registradoPor: string;
+  creadoEn: string;
+}
+
+interface Cuerpo {
+  prestamo?: PrestamoJson;
+  prestamos?: PrestamoJson[];
+  personas?: string[];
+  error?: string;
+}
+
+const hoy = () => new Date().toISOString().slice(0, 10);
+
+describe('/api/prestamos con la base de datos real', () => {
+  let pool: pg.Pool;
+  let servidor: Server;
+  let url: string;
+  const cookies = {} as Record<Rol, string>;
+
+  before(async () => {
+    pool = crearPool();
+    const app = crearApp({ pool, limiteLogin: LIMITE_ALTO });
+    await new Promise<void>((resolve) => {
+      servidor = app.listen(0, () => {
+        url = `http://localhost:${(servidor.address() as AddressInfo).port}`;
+        resolve();
+      });
+    });
+    for (const rol of ['administrador', 'encargado', 'usuario'] as const) {
+      const cuenta = await crearUsuarioDePrueba(pool, ETIQUETA, { rol });
+      cookies[rol] = await iniciarSesion(cuenta.email, cuenta.password);
+    }
+  });
+
+  after(async () => {
+    servidor.close();
+    const equipos = `select id from equipo where numero_serie like '${PREFIJO_SERIE}%'`;
+    await pool.query(
+      `delete from auditoria where accion = 'corregir_fecha'
+          and registro_id in (select id from prestamo where equipo_id in (${equipos}))`,
+    );
+    await pool.query(`delete from prestamo where equipo_id in (${equipos})`);
+    await pool.query(`delete from equipo where numero_serie like '${PREFIJO_SERIE}%'`);
+    await pool.query(`delete from persona where nombre ilike '${PREFIJO_PERSONA}%'`);
+    await borrarUsuariosDePrueba(pool, ETIQUETA);
+    await pool.end();
+  });
+
+  async function iniciarSesion(email: string, password: string): Promise<string> {
+    const r = await fetch(`${url}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    assert.equal(r.status, 200);
+    return (r.headers.getSetCookie()[0] ?? '').split(';')[0];
+  }
+
+  async function pedir(metodo: string, ruta: string, cookie?: string, json?: unknown) {
+    const headers: Record<string, string> = {};
+    if (json !== undefined) headers['content-type'] = 'application/json';
+    if (cookie) headers.cookie = cookie;
+    const r = await fetch(`${url}${ruta}`, {
+      method: metodo,
+      headers,
+      body: json === undefined ? undefined : JSON.stringify(json),
+    });
+    const texto = await r.text();
+    return { estado: r.status, cuerpo: (texto ? JSON.parse(texto) : null) as Cuerpo | null };
+  }
+
+  // Un equipo de prueba en el estado pedido, con un número alto que no choca con los reales.
+  async function crearEquipo(estado = 'disponible'): Promise<number> {
+    const { rows } = await pool.query<{ id: number }>(
+      `insert into equipo (tipo_equipo_id, numero, numero_serie, estado, dado_de_baja_en)
+       values ((select id from tipo_equipo where nombre = 'laptop'), $1, $2, $3::varchar,
+               case when $3::varchar = 'de_baja' then now() end)
+       returning id`,
+      [randomInt(100_000, 2_000_000_000), `${PREFIJO_SERIE}${randomUUID().slice(0, 8)}`, estado],
+    );
+    return rows[0].id;
+  }
+
+  const nombreNuevo = () => `${PREFIJO_PERSONA} ${randomUUID().slice(0, 8)}`;
+
+  function cuerpoPrestamo(equipoId: number, cambios: Record<string, unknown> = {}) {
+    return {
+      equipoId,
+      persona: nombreNuevo(),
+      fechaSalida: hoy(),
+      fechaPrevista: sumarDias(hoy(), 7),
+      ...cambios,
+    };
+  }
+
+  async function contar(tabla: 'persona', condicion: string, valores: unknown[] = []) {
+    const { rows } = await pool.query<{ n: number }>(
+      `select count(*)::int as n from ${tabla} where ${condicion}`,
+      valores,
+    );
+    return rows[0].n;
+  }
+
+  async function estadoDe(equipoId: number): Promise<string> {
+    const { rows } = await pool.query<{ estado: string }>(
+      `select estado from equipo where id = $1`,
+      [equipoId],
+    );
+    return rows[0].estado;
+  }
+
+  describe('permisos', () => {
+    const rutas = [
+      ['GET', '/api/prestamos'],
+      ['GET', '/api/prestamos/1'],
+      ['POST', '/api/prestamos'],
+      ['GET', '/api/personas'],
+    ] as const;
+    // Un GET no puede llevar cuerpo; el POST lleva uno vacío.
+    const cuerpoDe = (metodo: string) => (metodo === 'POST' ? {} : undefined);
+
+    test('sin sesión todas las rutas responden 401', async () => {
+      for (const [metodo, ruta] of rutas) {
+        assert.equal(
+          (await pedir(metodo, ruta, undefined, cuerpoDe(metodo))).estado,
+          401,
+          `${metodo} ${ruta}`,
+        );
+      }
+    });
+
+    test('el usuario no ve ni registra préstamos: 403', async () => {
+      for (const [metodo, ruta] of rutas) {
+        assert.equal(
+          (await pedir(metodo, ruta, cookies.usuario, cuerpoDe(metodo))).estado,
+          403,
+          `${metodo} ${ruta}`,
+        );
+      }
+    });
+
+    test('el encargado y el administrador consultan: 200', async () => {
+      for (const rol of ['encargado', 'administrador'] as const) {
+        assert.equal((await pedir('GET', '/api/prestamos', cookies[rol])).estado, 200, rol);
+        assert.equal((await pedir('GET', '/api/personas', cookies[rol])).estado, 200, rol);
+      }
+    });
+  });
+
+  describe('registrar', () => {
+    test('crea el préstamo, deja el equipo prestado y crea la persona nueva', async () => {
+      const equipoId = await crearEquipo();
+      const datos = cuerpoPrestamo(equipoId, { nota: 'Con cargador' });
+      const r = await pedir('POST', '/api/prestamos', cookies.encargado, datos);
+      assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
+      const prestamo = r.cuerpo?.prestamo;
+      assert.ok(prestamo);
+      assert.equal(prestamo.persona, datos.persona);
+      assert.equal(prestamo.equipo.id, equipoId);
+      assert.equal(prestamo.equipo.tipo, 'laptop');
+      assert.equal(prestamo.fechaSalida, datos.fechaSalida);
+      assert.equal(prestamo.fechaPrevista, datos.fechaPrevista);
+      assert.equal(prestamo.fechaDevolucion, null);
+      assert.equal(prestamo.nota, 'Con cargador');
+      assert.equal(prestamo.registradoPor, 'Cuenta de prueba');
+      assert.equal(await estadoDe(equipoId), 'prestado');
+      assert.equal(await contar('persona', 'nombre = $1', [datos.persona]), 1);
+    });
+
+    test('reutiliza la persona aunque cambien las mayúsculas y los espacios', async () => {
+      const nombre = nombreNuevo();
+      await pool.query(`insert into persona (nombre) values ($1)`, [nombre]);
+      const variante = `  ${nombre.toUpperCase().replace(' ', '   ')} `;
+      const r = await pedir(
+        'POST',
+        '/api/prestamos',
+        cookies.administrador,
+        cuerpoPrestamo(await crearEquipo(), { persona: variante }),
+      );
+      assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
+      assert.equal(r.cuerpo?.prestamo?.persona, nombre);
+      assert.equal(await contar('persona', 'lower(nombre) = lower($1)', [nombre]), 1);
+    });
+
+    test('un equipo prestado, en mantenimiento o de baja da 409 y nada cambia', async () => {
+      for (const estado of ['prestado', 'en_mantenimiento', 'de_baja']) {
+        const equipoId = await crearEquipo(estado);
+        const datos = cuerpoPrestamo(equipoId);
+        const r = await pedir('POST', '/api/prestamos', cookies.encargado, datos);
+        assert.equal(r.estado, 409, estado);
+        assert.equal(r.cuerpo?.error, 'El equipo ya no está disponible');
+        assert.equal(await estadoDe(equipoId), estado);
+        assert.equal(await contar('persona', 'nombre = $1', [datos.persona]), 0, estado);
+      }
+    });
+
+    test('un equipo que no existe da 400 y no crea la persona', async () => {
+      const datos = cuerpoPrestamo(2_147_483_000);
+      const r = await pedir('POST', '/api/prestamos', cookies.encargado, datos);
+      assert.equal(r.estado, 400);
+      assert.equal(r.cuerpo?.error, 'El equipo no existe');
+      assert.equal(await contar('persona', 'nombre = $1', [datos.persona]), 0);
+    });
+
+    test('la salida no puede ser anterior a la última devolución del equipo', async () => {
+      const equipoId = await crearEquipo();
+      const primero = await pedir(
+        'POST',
+        '/api/prestamos',
+        cookies.encargado,
+        cuerpoPrestamo(equipoId, { fechaSalida: sumarDias(hoy(), -5) }),
+      );
+      assert.equal(primero.estado, 201);
+      // Se devuelve hace dos días (la devolución es del Issue #11: aquí va por SQL).
+      await pool.query(
+        `update prestamo set fecha_devolucion = $2::date,
+                devolucion_registrada_por = registrado_por where id = $1`,
+        [primero.cuerpo?.prestamo?.id, sumarDias(hoy(), -2)],
+      );
+      await pool.query(`update equipo set estado = 'disponible' where id = $1`, [equipoId]);
+
+      const antes = await pedir(
+        'POST',
+        '/api/prestamos',
+        cookies.encargado,
+        cuerpoPrestamo(equipoId, { fechaSalida: sumarDias(hoy(), -3) }),
+      );
+      assert.equal(antes.estado, 409);
+      assert.match(
+        antes.cuerpo?.error ?? '',
+        /^Este equipo se devolvió el .+: la salida no puede ser anterior$/,
+      );
+      assert.equal(await estadoDe(equipoId), 'disponible');
+
+      const mismoDia = await pedir(
+        'POST',
+        '/api/prestamos',
+        cookies.encargado,
+        cuerpoPrestamo(equipoId, { fechaSalida: sumarDias(hoy(), -2) }),
+      );
+      assert.equal(mismoDia.estado, 201, JSON.stringify(mismoDia.cuerpo));
+    });
+
+    test('datos inválidos dan 400 antes de tocar la base', async () => {
+      const r = await pedir(
+        'POST',
+        '/api/prestamos',
+        cookies.encargado,
+        cuerpoPrestamo(await crearEquipo(), { fechaPrevista: hoy() }),
+      );
+      assert.equal(r.estado, 400);
+      assert.equal(r.cuerpo?.error, 'La fecha prevista debe ser posterior a la salida');
+    });
+  });
+
+  describe('consultar', () => {
+    test('la lista trae el préstamo con su equipo y su persona', async () => {
+      const equipoId = await crearEquipo();
+      const datos = cuerpoPrestamo(equipoId);
+      const creado = await pedir('POST', '/api/prestamos', cookies.encargado, datos);
+      const r = await pedir('GET', '/api/prestamos', cookies.encargado);
+      assert.equal(r.estado, 200);
+      const enLista = r.cuerpo?.prestamos?.find((p) => p.id === creado.cuerpo?.prestamo?.id);
+      assert.ok(enLista);
+      assert.equal(enLista.persona, datos.persona);
+      assert.equal(enLista.equipo.id, equipoId);
+    });
+
+    test('el detalle trae el préstamo; un id inexistente o no numérico da 404', async () => {
+      const creado = await pedir(
+        'POST',
+        '/api/prestamos',
+        cookies.encargado,
+        cuerpoPrestamo(await crearEquipo()),
+      );
+      const id = creado.cuerpo?.prestamo?.id;
+      const r = await pedir('GET', `/api/prestamos/${id}`, cookies.administrador);
+      assert.equal(r.estado, 200);
+      assert.deepEqual(r.cuerpo?.prestamo, creado.cuerpo?.prestamo);
+      for (const ruta of ['/api/prestamos/abc', '/api/prestamos/999999999']) {
+        const r404 = await pedir('GET', ruta, cookies.encargado);
+        assert.equal(r404.estado, 404, ruta);
+        assert.equal(r404.cuerpo?.error, 'El préstamo no existe');
+      }
+    });
+
+    test('las personas se listan para sugerirlas', async () => {
+      const nombre = nombreNuevo();
+      await pool.query(`insert into persona (nombre) values ($1)`, [nombre]);
+      const r = await pedir('GET', '/api/personas', cookies.encargado);
+      assert.ok(r.cuerpo?.personas?.includes(nombre));
+    });
+  });
+});
