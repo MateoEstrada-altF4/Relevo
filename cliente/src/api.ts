@@ -5,8 +5,10 @@
 export const SIN_RESPUESTA = 'Sin respuesta del servidor';
 export const RESPUESTA_INESPERADA = 'Respuesta inesperada del servidor';
 
-// En un error, "cuerpo" es el JSON que mandó el servidor (si mandó uno), por si trae más datos.
-export type Respuesta<T> = { ok: true; datos: T } | { ok: false; error: string; cuerpo?: unknown };
+// En un error, "estado" es el código HTTP (0 si no hubo respuesta o no se pudo leer) y "cuerpo" es
+// el JSON que mandó el servidor (si mandó uno), por si trae más datos.
+export type Respuesta<T> =
+  { ok: true; datos: T } | { ok: false; error: string; estado: number; cuerpo?: unknown };
 
 interface Opciones {
   metodo?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
@@ -30,17 +32,20 @@ export function alVencerLaSesion(oyente: () => void): () => void {
 // esos casos hay que mostrar el mensaje en el formulario, no echar a la persona.
 // Devuelve también el cuerpo JSON tal como llegó: algunos errores traen más que el mensaje (un
 // 409 al registrar un préstamo dice quién se adelantó), y la pantalla que lo sepa leer lo usa.
-async function mensajeDeError(respuesta: Response): Promise<{ error: string; cuerpo?: unknown }> {
-  if (respuesta.status === 503) return { error: 'El servidor no está disponible' };
+async function mensajeDeError(
+  respuesta: Response,
+): Promise<{ error: string; estado: number; cuerpo?: unknown }> {
+  const estado = respuesta.status;
+  if (estado === 503) return { error: 'El servidor no está disponible', estado };
   try {
     const cuerpo = (await respuesta.json()) as { error?: string; codigo?: string };
-    if (respuesta.status === 401 && cuerpo.codigo === 'SIN_SESION') {
+    if (estado === 401 && cuerpo.codigo === 'SIN_SESION') {
       for (const oyente of oyentesSesionVencida) oyente();
     }
-    return { error: cuerpo.error || 'No se pudo completar la operación', cuerpo };
+    return { error: cuerpo.error || 'No se pudo completar la operación', estado, cuerpo };
   } catch {
     // El cuerpo no era JSON: solo el mensaje genérico.
-    return { error: 'No se pudo completar la operación' };
+    return { error: 'No se pudo completar la operación', estado };
   }
 }
 
@@ -60,7 +65,7 @@ export async function pedir<T>(
     });
   } catch {
     // fetch solo falla así cuando no hubo respuesta: sin red, servidor apagado o cancelada.
-    return { ok: false, error: SIN_RESPUESTA };
+    return { ok: false, error: SIN_RESPUESTA, estado: 0 };
   }
   if (!respuesta.ok) return { ok: false, ...(await mensajeDeError(respuesta)) };
   // Leer el cuerpo también puede fallar: la conexión se corta a la mitad, o algo que no es este
@@ -70,6 +75,6 @@ export async function pedir<T>(
     const texto = await respuesta.text();
     return { ok: true, datos: (texto ? JSON.parse(texto) : null) as T };
   } catch {
-    return { ok: false, error: RESPUESTA_INESPERADA };
+    return { ok: false, error: RESPUESTA_INESPERADA, estado: 0 };
   }
 }

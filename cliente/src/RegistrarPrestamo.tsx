@@ -24,6 +24,7 @@ import {
   LARGO_MAX_NOMBRE,
   leerConflicto,
   LARGO_MAX_NOTA,
+  listaVieja,
   sumarDias,
   ventanaSalida,
 } from './prestamos.ts';
@@ -105,17 +106,22 @@ export default function RegistrarPrestamo({ usuario }: { usuario: UsuarioSesion 
       void navegar(`/prestamos/${respuesta.datos.prestamo.id}`, { state: { registrado: true } });
       return;
     }
-    const equipo = nombreDe(elegido);
-    const intento = persona.trim();
-    // Primero se recarga la lista: la ventana dice que ya está actualizada, y tiene que ser verdad.
-    const listaActualizada = await cargar();
-    setEnviando(false);
     const conflicto = leerConflicto(respuesta.cuerpo);
     if (conflicto) {
+      const equipo = nombreDe(elegido);
+      const intento = persona.trim();
+      // Primero se recarga la lista: la ventana dice que ya está actualizada, y tiene que ser verdad.
+      const listaActualizada = await cargar();
+      setEnviando(false);
       setChoque({ conflicto, equipo, intento, listaActualizada });
-    } else {
-      setError(respuesta.error);
+      return;
     }
+    // Sin conflicto, el error se muestra enseguida. La lista solo se recarga si quedó vieja
+    // (el equipo pasó a mantenimiento o baja, o se borró); y sin esperarla, para que el mensaje
+    // no dependa de que la recarga salga bien. Un dato mal escrito no toca la lista.
+    setEnviando(false);
+    setError(respuesta.error);
+    if (listaVieja(respuesta.estado, respuesta.error)) void cargar();
   }
 
   // "Elegir otro equipo" (o cerrar la ventana): el nombre, las fechas y la nota se quedan.

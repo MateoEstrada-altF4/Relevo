@@ -9,6 +9,7 @@ import {
   haceCuanto,
   leerConflicto,
   hoyLocal,
+  listaVieja,
   sumarDias,
   textoEstado,
   urlPrestamo,
@@ -145,5 +146,13 @@ describe('conflicto al registrar', () => {
     assert.equal(haceCuanto(desde, en(60_000)), 'hace 1 minuto');
     assert.equal(haceCuanto(desde, en(59 * 60_000)), 'hace 59 minutos');
     assert.match(haceCuanto(desde, en(2 * 3_600_000)), /^el \d{1,2} dic 2026 a las \d{2}:\d{2}$/);
+  });
+
+  test('listaVieja: solo un 409 o un equipo que ya no existe piden recargar la lista', () => {
+    assert.equal(listaVieja(409, 'El equipo ya no está disponible'), true);
+    assert.equal(listaVieja(400, 'El equipo no existe'), true);
+    assert.equal(listaVieja(400, 'La fecha prevista debe ser posterior a la salida'), false);
+    assert.equal(listaVieja(0, 'Sin respuesta del servidor'), false);
+    assert.equal(listaVieja(500, 'No se pudo completar la operación'), false);
   });
 });
