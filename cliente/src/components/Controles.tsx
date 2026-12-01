@@ -8,6 +8,8 @@ const BASE_BOTON =
 
 const VARIANTES = {
   primario: 'border-acento bg-acento text-white hover:brightness-110',
+  // Con borde, para la acción que acompaña a la principal (boceto 08: "Ver préstamo actual").
+  secundario: 'border-acento bg-white text-acento hover:bg-rl-hover',
   texto: 'border-transparent bg-transparent text-acento hover:underline',
   peligro: 'border-rl-peligro bg-white text-rl-peligro hover:bg-rl-hover',
 } as const;

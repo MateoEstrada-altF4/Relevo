@@ -15,17 +15,19 @@ import {
 } from './components/Controles.tsx';
 import EnlaceVolver from './components/EnlaceVolver.tsx';
 import { Icono } from './components/Iconos.tsx';
+import VentanaConflicto from './components/VentanaConflicto.tsx';
 import { dosCifras, mayusculaInicial, nombreDe } from './formato.ts';
 import {
   DIAS_ATRAS_SALIDA,
   fechasIniciales,
   hoyLocal,
   LARGO_MAX_NOMBRE,
+  leerConflicto,
   LARGO_MAX_NOTA,
   sumarDias,
   ventanaSalida,
 } from './prestamos.ts';
-import type { Prestamo } from './prestamos.ts';
+import type { ConflictoPrestamo, Prestamo } from './prestamos.ts';
 import type { Equipo } from './useEquipos.ts';
 import type { UsuarioSesion } from './useSesion.ts';
 
@@ -67,6 +69,14 @@ export default function RegistrarPrestamo({ usuario }: { usuario: UsuarioSesion 
   const [nota, setNota] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  // Alguien registró el mismo equipo justo antes (boceto 08). Guarda el nombre del equipo y lo
+  // que se escribió en "Recibe" en el momento de enviar: al recargar la lista, ese equipo ya no
+  // está y "elegido" pasa a null.
+  const [choque, setChoque] = useState<{
+    conflicto: ConflictoPrestamo;
+    equipo: string;
+    intento: string;
+  } | null>(null);
 
   // Si el equipo elegido ya no está libre (otra persona se adelantó), deja de estar elegido.
   const elegido = disponibles.find((equipo) => equipo.id === equipoId) ?? null;
@@ -94,10 +104,23 @@ export default function RegistrarPrestamo({ usuario }: { usuario: UsuarioSesion 
       void navegar(`/prestamos/${respuesta.datos.prestamo.id}`, { state: { registrado: true } });
       return;
     }
-    setError(respuesta.error);
-    setEnviando(false);
-    // Si alguien se adelantó con el equipo, la lista de disponibles ya cambió.
+    const equipo = nombreDe(elegido);
+    const intento = persona.trim();
+    // Primero se recarga la lista: la ventana dice que ya está actualizada, y tiene que ser verdad.
     await cargar();
+    setEnviando(false);
+    const conflicto = leerConflicto(respuesta.cuerpo);
+    if (conflicto) {
+      setChoque({ conflicto, equipo, intento });
+    } else {
+      setError(respuesta.error);
+    }
+  }
+
+  // "Elegir otro equipo" (o cerrar la ventana): el nombre, las fechas y la nota se quedan.
+  function elegirOtro() {
+    setChoque(null);
+    setEquipoId(null);
   }
 
   return (
@@ -221,8 +244,25 @@ export default function RegistrarPrestamo({ usuario }: { usuario: UsuarioSesion 
               fechaSalida={salida}
               fechaPrevista={prevista}
             />
+            <p className="m-0 flex items-start gap-2.5 rounded-[10px] bg-rl-celeste/60 px-4 py-3 text-sm">
+              <span className="mt-0.5 flex-none">
+                <Icono nombre="reloj" tamano={18} />
+              </span>
+              El equipo se reserva cuando confirmas. Si alguien se te adelanta, te lo diremos sin
+              guardar nada.
+            </p>
           </aside>
         </div>
+      )}
+
+      {choque && (
+        <VentanaConflicto
+          equipo={choque.equipo}
+          conflicto={choque.conflicto}
+          intento={choque.intento}
+          alVerPrestamo={() => void navegar(`/prestamos/${choque.conflicto.prestamoId}`)}
+          alCerrar={elegirOtro}
+        />
       )}
     </>
   );
