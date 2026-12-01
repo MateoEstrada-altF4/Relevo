@@ -18,6 +18,8 @@ export interface Equipo {
   // "Dar de baja" (con historial); la regla real la sigue imponiendo el servidor.
   prestamos: number;
   tieneHistorial: boolean;
+  // Quién lo tiene ahora: la persona de su préstamo abierto, o null si no está prestado.
+  con: string | null;
 }
 
 // Fila tal como sale de PostgreSQL (columnas en minúsculas con guion bajo).
@@ -33,6 +35,7 @@ interface FilaEquipo {
   dado_de_baja_en: Date | null;
   prestamos: number;
   tiene_historial: boolean;
+  con: string | null;
 }
 
 // Los DATE se piden como texto (::text): si el driver los convirtiera a Date de JavaScript,
@@ -44,7 +47,9 @@ const SELECT_EQUIPO = `
          e.frecuencia_mantenimiento_meses, e.dado_de_baja_en,
          (select count(*)::int from prestamo p where p.equipo_id = e.id) as prestamos,
          (exists (select 1 from prestamo p where p.equipo_id = e.id)
-            or exists (select 1 from mantenimiento m where m.equipo_id = e.id)) as tiene_historial
+            or exists (select 1 from mantenimiento m where m.equipo_id = e.id)) as tiene_historial,
+         (select pe.nombre from prestamo p join persona pe on pe.id = p.persona_id
+           where p.equipo_id = e.id and p.fecha_devolucion is null) as con
     from equipo e
     join tipo_equipo t on t.id = e.tipo_equipo_id`;
 
@@ -61,6 +66,7 @@ function aEquipo(fila: FilaEquipo): Equipo {
     dadoDeBajaEn: fila.dado_de_baja_en,
     prestamos: fila.prestamos,
     tieneHistorial: fila.tiene_historial,
+    con: fila.con,
   };
 }
 

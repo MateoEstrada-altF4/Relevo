@@ -99,11 +99,12 @@ export default function Equipos() {
             </p>
           ) : (
             <div className="overflow-x-auto rounded-[10px] border border-rl-linea bg-white">
-              <table className="w-full min-w-[760px] border-collapse text-left">
+              <table className="w-full min-w-[680px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-rl-linea font-datos text-[11.5px] font-medium tracking-[0.06em] text-rl-suave uppercase">
                     <Cabecera>Equipo</Cabecera>
                     <Cabecera>Estado</Cabecera>
+                    <Cabecera>Con</Cabecera>
                     <Cabecera>Mant.</Cabecera>
                     <Cabecera>Préstamos</Cabecera>
                     <Cabecera>Acciones</Cabecera>
@@ -115,7 +116,7 @@ export default function Equipos() {
                       key={equipo.id}
                       className="min-h-[62px] border-b border-rl-linea last:border-b-0"
                     >
-                      <td className="px-[18px] py-[9px]">
+                      <td className="px-3 xl:px-[18px] py-[9px]">
                         <span className="flex items-center gap-2.5">
                           <span className="w-8 font-display text-[32px] leading-none font-black text-rl-teal [font-stretch:66%]">
                             {dosCifras(equipo.numero)}
@@ -123,16 +124,17 @@ export default function Equipos() {
                           <strong>{nombreDe(equipo)}</strong>
                         </span>
                       </td>
-                      <td className="px-[18px] py-[9px]">
+                      <td className="px-3 xl:px-[18px] py-[9px]">
                         <PildoraEstado estado={equipo.estado} />
                       </td>
-                      <td className="px-[18px] py-[9px] text-sm">
+                      <td className="px-3 xl:px-[18px] py-[9px] text-sm">{equipo.con ?? '—'}</td>
+                      <td className="px-3 xl:px-[18px] py-[9px] text-sm">
                         {fechaCorta(equipo.proximoMantenimiento)}
                       </td>
-                      <td className="px-[18px] py-[9px] font-datos text-[13px]">
+                      <td className="px-3 xl:px-[18px] py-[9px] font-datos text-[13px]">
                         {equipo.prestamos}
                       </td>
-                      <td className="px-[18px] py-[9px]">
+                      <td className="px-3 xl:px-[18px] py-[9px]">
                         <Acciones
                           equipo={equipo}
                           alEditar={() => setVista({ tipo: 'editar', equipo })}
@@ -168,7 +170,7 @@ export default function Equipos() {
 
 function Cabecera({ children }: { children: ReactNode }) {
   return (
-    <th scope="col" className="px-[18px] py-2.5 font-medium">
+    <th scope="col" className="px-3 xl:px-[18px] py-2.5 font-medium">
       {children}
     </th>
   );

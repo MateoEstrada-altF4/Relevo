@@ -19,6 +19,8 @@ export interface Equipo {
   // equipo se da de baja; sin él se puede eliminar (el servidor lo comprueba otra vez).
   prestamos: number;
   tieneHistorial: boolean;
+  // Quién lo tiene ahora (la persona de su préstamo abierto), o null.
+  con: string | null;
 }
 
 // Lo que se envía al crear o editar. Los opcionales vacíos van como null para poder vaciarlos.
