@@ -5,6 +5,7 @@ import BarraDeSesion from './components/BarraDeSesion.tsx';
 import CambiarPassword from './CambiarPassword.tsx';
 import { Centrado } from './components/formulario.tsx';
 import PanelEstado from './components/PanelEstado.tsx';
+import Auditoria from './Auditoria.tsx';
 import Equipos from './Equipos.tsx';
 import Inventario from './Inventario.tsx';
 import Login from './Login.tsx';
@@ -26,6 +27,7 @@ function temaDe(sesion: Sesion): 'neutro' | Rol {
 // entrada por cada sección de navegacion.ts. Una sección que un rol no tiene en SECCIONES no
 // recibe ruta, así que su dirección lleva al inicio de ese rol.
 const CONTENIDO: Record<RutaSeccion, (usuario: UsuarioSesion) => ReactNode> = {
+  '/auditoria': () => <Auditoria />,
   '/equipos': () => <Equipos />,
   '/inventario': () => <Inventario />,
   '/prestamos': (usuario) => <SeccionPrestamos usuario={usuario} />,
