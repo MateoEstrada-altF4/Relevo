@@ -3,8 +3,9 @@ import type { ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { pedir } from './api.ts';
 import Comprobante from './components/Comprobante.tsx';
-import { Boton, ErrorConReintento, Titulo } from './components/Controles.tsx';
+import { Alerta, Boton, ErrorConReintento, Titulo } from './components/Controles.tsx';
 import DialogoCorregir from './components/DialogoCorregir.tsx';
+import DialogoEliminarPrestamo from './components/DialogoEliminarPrestamo.tsx';
 import EnlaceVolver from './components/EnlaceVolver.tsx';
 import { Icono } from './components/Iconos.tsx';
 import PildoraPrestamo from './components/PildoraPrestamo.tsx';
@@ -19,7 +20,8 @@ function leerPrestamo(id: string, signal: AbortSignal) {
 
 // Detalle de un préstamo (boceto 11, sin historial ni avisos todavía). Justo después de
 // registrarlo llega con la marca "registrado" y muestra primero la confirmación (boceto 09).
-// Registrar la devolución y eliminar llegan con sus Issues (#11 y #10).
+// Registrar la devolución llega con su Issue (#11). Eliminar (por error, con motivo) vuelve a la
+// lista con un aviso en la marca de navegación, igual que "registrado" en el sentido contrario.
 //
 // La ruta /prestamos/:id reutiliza el mismo componente al pasar de un préstamo a otro, así que
 // una respuesta que llegue tarde (la corrección o el "Reintentar" del préstamo anterior)
@@ -44,6 +46,9 @@ function Detalle({ id }: { id: string }) {
   const leer = useCallback((signal: AbortSignal) => leerPrestamo(id, signal), [id]);
   const { carga, recargar, poner } = useCarga(leer);
   const [corrigiendo, setCorrigiendo] = useState(false);
+  const [eliminando, setEliminando] = useState(false);
+  // Lo que pasó al intentar eliminar cuando la ventana ya no tiene sentido (ver eliminar()).
+  const [aviso, setAviso] = useState<string | null>(null);
 
   async function corregir(cambios: CorreccionPrestamo): Promise<string | null> {
     const respuesta = await pedir<{ prestamo: Prestamo }>(urlPrestamo(id), {
@@ -53,6 +58,33 @@ function Detalle({ id }: { id: string }) {
     if (!respuesta.ok) return respuesta.error;
     setCorrigiendo(false);
     poner(respuesta.datos);
+    return null;
+  }
+
+  // Eliminar: solo se llega aquí con un préstamo abierto. Si sale bien, se vuelve a la lista con
+  // un aviso. Si el servidor lo rechaza, la pantalla se pone al día con lo que pasó:
+  //   - 404: otra persona ya lo eliminó; no hay nada que mostrar, se vuelve a la lista.
+  //   - 409: ya se devolvió; se cierra la ventana (su botón solo podría fallar otra vez), se
+  //     recarga el detalle, que deja de ofrecer "Eliminar por error", y el motivo queda como
+  //     aviso en la página.
+  // Cualquier otro error se queda en la ventana para poder reintentar.
+  async function eliminar(prestamo: Prestamo, motivo: string): Promise<string | null> {
+    const respuesta = await pedir<{ eliminado: boolean }>(urlPrestamo(id), {
+      metodo: 'DELETE',
+      cuerpo: { motivo },
+    });
+    if (!respuesta.ok) {
+      if (respuesta.estado === 404) {
+        void navegar('/prestamos');
+      } else if (respuesta.estado === 409) {
+        setEliminando(false);
+        setAviso(respuesta.error);
+        void recargar();
+      }
+      return respuesta.error;
+    }
+    const eliminado = `${comprobante(prestamo.id)} · ${nombreDe(prestamo.equipo)}`;
+    void navegar('/prestamos', { state: { eliminado } });
     return null;
   }
 
@@ -97,6 +129,8 @@ function Detalle({ id }: { id: string }) {
         <PildoraPrestamo estado={estado} />
       </header>
 
+      <Alerta mensaje={aviso} />
+
       <div className="flex flex-wrap items-start gap-5.5">
         <section
           aria-label="Equipo"
@@ -109,7 +143,7 @@ function Detalle({ id }: { id: string }) {
             {dosCifras(prestamo.equipo.numero)}
           </p>
           <p
-            className={`m-0 px-4 py-3 ${estado.tipo === 'tarde' ? 'bg-[#ff8257]' : 'bg-rl-celeste'}`}
+            className={`m-0 px-4 py-3 ${estado.tipo === 'tarde' ? 'bg-rl-aviso' : 'bg-rl-celeste'}`}
           >
             <strong className="block">{prestamo.persona}</strong>
             <span className="text-[13.5px]">{textoEstado(estado)}</span>
@@ -132,6 +166,10 @@ function Detalle({ id }: { id: string }) {
                   <Icono nombre="lapiz" tamano={17} />
                   Corregir fecha o nota
                 </Boton>
+                <Boton variante="peligro" onClick={() => setEliminando(true)}>
+                  <Icono nombre="papelera" tamano={17} />
+                  Eliminar por error
+                </Boton>
               </div>
             )}
           </section>
@@ -150,6 +188,14 @@ function Detalle({ id }: { id: string }) {
           prestamo={prestamo}
           alEnviar={corregir}
           alCerrar={() => setCorrigiendo(false)}
+        />
+      )}
+
+      {eliminando && (
+        <DialogoEliminarPrestamo
+          prestamo={prestamo}
+          alEnviar={(motivo) => eliminar(prestamo, motivo)}
+          alCerrar={() => setEliminando(false)}
         />
       )}
     </>

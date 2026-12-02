@@ -33,7 +33,11 @@ describe('pedir', () => {
 
   test('un 200 con un cuerpo que no es JSON no lanza: avisa con un mensaje', async () => {
     responder('<!doctype html><html></html>');
-    assert.deepEqual(await pedir('/api/auth/yo'), { ok: false, error: RESPUESTA_INESPERADA });
+    assert.deepEqual(await pedir('/api/auth/yo'), {
+      ok: false,
+      error: RESPUESTA_INESPERADA,
+      estado: 0,
+    });
   });
 
   test('un error del servidor trae su mensaje; un 503, el genérico', async () => {
@@ -41,12 +45,14 @@ describe('pedir', () => {
     assert.deepEqual(await pedir('/api/equipos/9'), {
       ok: false,
       error: 'El equipo no existe',
+      estado: 404,
       cuerpo: { error: 'El equipo no existe' },
     });
     responder('{}', 503);
     assert.deepEqual(await pedir('/api/equipos'), {
       ok: false,
       error: 'El servidor no está disponible',
+      estado: 503,
     });
   });
 
@@ -54,7 +60,7 @@ describe('pedir', () => {
     globalThis.fetch = async () => {
       throw new TypeError('Failed to fetch');
     };
-    assert.deepEqual(await pedir('/api/equipos'), { ok: false, error: SIN_RESPUESTA });
+    assert.deepEqual(await pedir('/api/equipos'), { ok: false, error: SIN_RESPUESTA, estado: 0 });
   });
 
   test('un error con cuerpo JSON lo deja pasar en "cuerpo"', async () => {
@@ -62,6 +68,7 @@ describe('pedir', () => {
     assert.deepEqual(await pedir('/api/prestamos', { metodo: 'POST', cuerpo: {} }), {
       ok: false,
       error: 'El equipo ya no está disponible',
+      estado: 409,
       cuerpo: { error: 'El equipo ya no está disponible', conflicto: { prestamoId: 7 } },
     });
   });
@@ -77,6 +84,7 @@ describe('sesión vencida', () => {
     assert.deepEqual(await pedir('/api/equipos'), {
       ok: false,
       error: 'Inicia sesión para continuar',
+      estado: 401,
       cuerpo: { error: 'Inicia sesión para continuar', codigo: 'SIN_SESION' },
     });
     assert.equal(avisos, 1);

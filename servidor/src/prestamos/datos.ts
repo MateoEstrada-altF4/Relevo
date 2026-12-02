@@ -1,5 +1,5 @@
 import type { ConsultaBd } from '../bd.ts';
-import { codigoDe, VIOLACION_CHECK, VIOLACION_UNICA } from '../errores.ts';
+import { codigoDe, VIOLACION_CHECK, VIOLACION_LLAVE_FORANEA, VIOLACION_UNICA } from '../errores.ts';
 import type { CorreccionPrestamo, DatosPrestamoNuevo } from './validacion.ts';
 
 export interface Prestamo {
@@ -257,4 +257,64 @@ export async function corregirPrestamo(
   if (!prestamo) return { problema: 'no-existe' };
   if (!corregido) return { problema: 'devuelto' };
   return { prestamo };
+}
+
+export type ResultadoEliminacion = 'eliminado' | 'no-existe' | 'devuelto';
+
+// Elimina un préstamo ABIERTO que se registró por error, en una sola sentencia: borra el
+// préstamo, deja el equipo "disponible" y anota "eliminar_prestamo" en la auditoría con el
+// motivo y los datos mínimos. O pasa todo o no pasa nada. Si dos eliminaciones llegan a la vez,
+// la segunda espera el bloqueo de la fila, ya no la encuentra y responde "no-existe".
+// Los avisos del préstamo se borran solos (ON DELETE CASCADE).
+// Después, aparte, se borra la persona si ya no tiene préstamos ni cuenta: así un nombre mal
+// escrito no sigue saliendo en las sugerencias de "Recibe". Va aparte porque es limpieza, no
+// parte del rastro. Si otro registro acaba de usar a esa persona (registrarPrestamo toma su fila
+// con "on conflict ... do update"), la base no deja borrarla (llave foránea): se ignora y queda. Cualquier otro fallo de este paso
+// solo se anota en el log: el préstamo ya se eliminó.
+export async function eliminarPrestamo(
+  bd: ConsultaBd,
+  id: number,
+  motivo: string,
+  usuarioId: number,
+): Promise<ResultadoEliminacion> {
+  const { rows } = await bd.query<{ persona_id: number }>(
+    `with borrado as (
+       delete from prestamo where id = $1 and fecha_devolucion is null
+       returning id, equipo_id, persona_id, fecha_salida, fecha_prevista, registrado_por),
+     libre as (
+       update equipo e set estado = 'disponible', actualizado_en = now()
+         from borrado b where e.id = b.equipo_id),
+     aud as (
+       insert into auditoria (usuario_id, accion, registro_id, motivo, datos)
+       select $2, 'eliminar_prestamo', b.id, $3,
+              jsonb_build_object('equipo_id', b.equipo_id, 'persona', pe.nombre,
+                                 'fecha_salida', b.fecha_salida::text,
+                                 'fecha_prevista', b.fecha_prevista::text,
+                                 'registrado_por', u.nombre,
+                                 'registrado_por_id', b.registrado_por)
+         from borrado b
+         join persona pe on pe.id = b.persona_id
+         join usuario u on u.id = b.registrado_por)
+     select persona_id from borrado`,
+    [id, usuarioId, motivo],
+  );
+  if (rows.length === 0) {
+    return (await buscarPrestamo(bd, id)) ? 'devuelto' : 'no-existe';
+  }
+  try {
+    await bd.query(
+      `delete from persona
+        where id = $1 and usuario_id is null
+          and not exists (select 1 from prestamo where persona_id = $1)`,
+      [rows[0].persona_id],
+    );
+  } catch (error) {
+    // El préstamo ya está borrado y auditado: un fallo de esta limpieza no puede convertirse en
+    // un 500 que haga creer que no se eliminó (el reintento daría 404). Solo se deja en el log.
+    // La llave foránea es lo esperado cuando otro registro acaba de usar a la persona.
+    if (codigoDe(error) !== VIOLACION_LLAVE_FORANEA) {
+      console.error('No se pudo borrar la persona sin uso:', error);
+    }
+  }
+  return 'eliminado';
 }

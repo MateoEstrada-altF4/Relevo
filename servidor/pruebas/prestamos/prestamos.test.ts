@@ -33,6 +33,7 @@ interface Cuerpo {
   prestamos?: PrestamoJson[];
   personas?: string[];
   error?: string;
+  codigo?: string;
   conflicto?: { prestamoId: number; persona: string; registradoPor: string; creadoEn: string };
 }
 
@@ -65,6 +66,11 @@ describe('/api/prestamos con la base de datos real', () => {
     await pool.query(
       `delete from auditoria where accion = 'corregir_fecha'
           and registro_id in (select id from prestamo where equipo_id in (${equipos}))`,
+    );
+    // Un préstamo eliminado ya no existe: su auditoría se reconoce por el equipo que guardó.
+    await pool.query(
+      `delete from auditoria where accion = 'eliminar_prestamo'
+          and (datos->>'equipo_id')::int in (${equipos})`,
     );
     await pool.query(`delete from prestamo where equipo_id in (${equipos})`);
     await pool.query(`delete from equipo where numero_serie like '${PREFIJO_SERIE}%'`);
@@ -141,10 +147,11 @@ describe('/api/prestamos con la base de datos real', () => {
       ['GET', '/api/prestamos'],
       ['GET', '/api/prestamos/1'],
       ['POST', '/api/prestamos'],
+      ['DELETE', '/api/prestamos/1'],
       ['GET', '/api/personas'],
     ] as const;
-    // Un GET no puede llevar cuerpo; el POST lleva uno vacío.
-    const cuerpoDe = (metodo: string) => (metodo === 'POST' ? {} : undefined);
+    // Un GET no puede llevar cuerpo; el POST y el DELETE llevan uno vacío.
+    const cuerpoDe = (metodo: string) => (metodo === 'GET' ? undefined : {});
 
     test('sin sesión todas las rutas responden 401', async () => {
       for (const [metodo, ruta] of rutas) {
@@ -261,6 +268,8 @@ describe('/api/prestamos con la base de datos real', () => {
       const r = await pedir('POST', '/api/prestamos', cookies.encargado, datos);
       assert.equal(r.estado, 400);
       assert.equal(r.cuerpo?.error, 'El equipo no existe');
+      // El cliente decide con el código, no con el texto: el mensaje puede cambiar libremente.
+      assert.equal(r.cuerpo?.codigo, 'EQUIPO_NO_EXISTE');
       assert.equal(await contar('persona', 'nombre = $1', [datos.persona]), 0);
     });
 
@@ -489,6 +498,182 @@ describe('/api/prestamos con la base de datos real', () => {
         404,
       );
       assert.equal((await pedir('PATCH', '/api/prestamos/1', cookies.usuario, cuerpo)).estado, 403);
+    });
+  });
+
+  describe('eliminar', () => {
+    async function registrar(cambios: Record<string, unknown> = {}): Promise<PrestamoJson> {
+      const r = await pedir(
+        'POST',
+        '/api/prestamos',
+        cookies.encargado,
+        cuerpoPrestamo(await crearEquipo(), cambios),
+      );
+      assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
+      return r.cuerpo?.prestamo as PrestamoJson;
+    }
+
+    const eliminar = (id: number, cuerpo: unknown, rol: Rol = 'encargado') =>
+      pedir('DELETE', `/api/prestamos/${id}`, cookies[rol], cuerpo);
+
+    const existe = async (id: number) =>
+      (await pedir('GET', `/api/prestamos/${id}`, cookies.encargado)).estado === 200;
+
+    async function auditoriaDe(equipoId: number) {
+      const { rows } = await pool.query<{
+        usuario_id: number;
+        registro_id: number;
+        motivo: string;
+        datos: Record<string, unknown>;
+      }>(
+        `select usuario_id, registro_id, motivo, datos from auditoria
+          where accion = 'eliminar_prestamo' and (datos->>'equipo_id')::int = $1 order by id`,
+        [equipoId],
+      );
+      return rows;
+    }
+
+    test('elimina, libera el equipo y deja una fila en la auditoría con los datos mínimos', async () => {
+      const prestamo = await registrar();
+      const { rows: quien } = await pool.query<{ registrado_por: number }>(
+        `select registrado_por from prestamo where id = $1`,
+        [prestamo.id],
+      );
+      const r = await eliminar(prestamo.id, { motivo: '  Escogí el equipo equivocado  ' });
+      assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
+      assert.equal(await existe(prestamo.id), false);
+      assert.equal(await estadoDe(prestamo.equipo.id), 'disponible');
+
+      const filas = await auditoriaDe(prestamo.equipo.id);
+      assert.equal(filas.length, 1, JSON.stringify(filas));
+      assert.equal(filas[0].registro_id, prestamo.id);
+      assert.equal(filas[0].motivo, 'Escogí el equipo equivocado');
+      assert.deepEqual(filas[0].datos, {
+        equipo_id: prestamo.equipo.id,
+        persona: prestamo.persona,
+        fecha_salida: prestamo.fechaSalida,
+        fecha_prevista: prestamo.fechaPrevista,
+        registrado_por: prestamo.registradoPor,
+        // El nombre puede cambiar con el tiempo; el id sigue identificando a la cuenta.
+        registrado_por_id: quien[0].registrado_por,
+      });
+    });
+
+    test('el administrador también puede; el usuario recibe 403 y nada cambia', async () => {
+      const prestamo = await registrar();
+      assert.equal((await eliminar(prestamo.id, { motivo: 'x' }, 'usuario')).estado, 403);
+      assert.equal(await existe(prestamo.id), true);
+      assert.equal((await eliminar(prestamo.id, { motivo: 'Error' }, 'administrador')).estado, 200);
+    });
+
+    test('sin motivo, con solo espacios o de más de 500 caracteres: 400 y nada cambia', async () => {
+      const prestamo = await registrar();
+      for (const cuerpo of [{}, { motivo: '' }, { motivo: '   ' }, { motivo: 'x'.repeat(501) }]) {
+        const r = await eliminar(prestamo.id, cuerpo);
+        assert.equal(r.estado, 400, JSON.stringify(cuerpo).slice(0, 40));
+        assert.ok(r.cuerpo?.error);
+      }
+      assert.equal(await existe(prestamo.id), true);
+      assert.equal(await estadoDe(prestamo.equipo.id), 'prestado');
+      assert.deepEqual(await auditoriaDe(prestamo.equipo.id), []);
+    });
+
+    test('un préstamo devuelto no se elimina: 409 y todo queda como estaba', async () => {
+      const prestamo = await registrar();
+      await pool.query(
+        `update prestamo set fecha_devolucion = fecha_salida,
+                devolucion_registrada_por = registrado_por where id = $1`,
+        [prestamo.id],
+      );
+      const r = await eliminar(prestamo.id, { motivo: 'Error' });
+      assert.equal(r.estado, 409);
+      assert.equal(r.cuerpo?.error, 'El préstamo ya se devolvió y no se puede eliminar');
+      assert.equal(await existe(prestamo.id), true);
+      assert.deepEqual(await auditoriaDe(prestamo.equipo.id), []);
+      assert.equal(await contar('persona', 'nombre = $1', [prestamo.persona]), 1);
+    });
+
+    test('un préstamo inexistente o un id que no es número dan 404', async () => {
+      assert.equal((await eliminar(999999999, { motivo: 'Error' })).estado, 404);
+      const r = await pedir('DELETE', '/api/prestamos/abc', cookies.encargado, { motivo: 'x' });
+      assert.equal(r.estado, 404);
+    });
+
+    test('la persona sin otros préstamos se borra; con otro préstamo se conserva', async () => {
+      const sola = await registrar();
+      assert.equal((await eliminar(sola.id, { motivo: 'Error' })).estado, 200);
+      assert.equal(await contar('persona', 'nombre = $1', [sola.persona]), 0);
+
+      const primero = await registrar();
+      const segundo = await pedir(
+        'POST',
+        '/api/prestamos',
+        cookies.encargado,
+        cuerpoPrestamo(await crearEquipo(), { persona: primero.persona.toUpperCase() }),
+      );
+      assert.equal(segundo.estado, 201, JSON.stringify(segundo.cuerpo));
+      assert.equal((await eliminar(primero.id, { motivo: 'Error' })).estado, 200);
+      assert.equal(await contar('persona', 'lower(nombre) = lower($1)', [primero.persona]), 1);
+    });
+
+    test('la persona con cuenta (usuario_id) no se borra', async () => {
+      const prestamo = await registrar();
+      await pool.query(
+        `update persona set usuario_id = (select id from usuario where email like $2 limit 1)
+          where nombre = $1`,
+        [prestamo.persona, `%${ETIQUETA}%`],
+      );
+      try {
+        assert.equal((await eliminar(prestamo.id, { motivo: 'Error' })).estado, 200);
+        assert.equal(await contar('persona', 'nombre = $1', [prestamo.persona]), 1);
+      } finally {
+        // Si una aserción falla, la persona no puede quedar ligada a una cuenta de prueba: el
+        // "after" no podría borrar la cuenta (llave foránea).
+        await pool.query(`update persona set usuario_id = null where nombre = $1`, [
+          prestamo.persona,
+        ]);
+      }
+    });
+
+    test('tres eliminaciones a la vez: una 200, dos 404 y una sola fila de auditoría', async () => {
+      const prestamo = await registrar();
+      const respuestas = await Promise.all(
+        [1, 2, 3].map(() => eliminar(prestamo.id, { motivo: 'Error' })),
+      );
+      assert.deepEqual(respuestas.map((r) => r.estado).sort(), [200, 404, 404]);
+      assert.equal((await auditoriaDe(prestamo.equipo.id)).length, 1);
+    });
+
+    test('eliminar y registrar a la vez con la misma persona no rompe el registro', async () => {
+      for (let ronda = 0; ronda < 5; ronda++) {
+        const nuevo = await registrar();
+        const otroEquipo = await crearEquipo();
+        const [borrado, registro] = await Promise.all([
+          eliminar(nuevo.id, { motivo: 'Error' }),
+          pedir(
+            'POST',
+            '/api/prestamos',
+            cookies.encargado,
+            cuerpoPrestamo(otroEquipo, { persona: nuevo.persona }),
+          ),
+        ]);
+        assert.equal(borrado.estado, 200, JSON.stringify(borrado.cuerpo));
+        assert.equal(registro.estado, 201, JSON.stringify(registro.cuerpo));
+        assert.equal(await contar('persona', 'lower(nombre) = lower($1)', [nuevo.persona]), 1);
+      }
+    });
+
+    test('el equipo eliminado se puede volver a prestar', async () => {
+      const prestamo = await registrar();
+      assert.equal((await eliminar(prestamo.id, { motivo: 'Error' })).estado, 200);
+      const otra = await pedir(
+        'POST',
+        '/api/prestamos',
+        cookies.encargado,
+        cuerpoPrestamo(prestamo.equipo.id),
+      );
+      assert.equal(otra.estado, 201, JSON.stringify(otra.cuerpo));
+      assert.equal(await estadoDe(prestamo.equipo.id), 'prestado');
     });
   });
 });

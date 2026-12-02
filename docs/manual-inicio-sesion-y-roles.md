@@ -413,7 +413,7 @@ El estado se muestra con texto y un símbolo además del color, y las ventanas u
 
 ## 14. Préstamos (`/api/prestamos`)
 
-Issue #8. Todas las rutas pasan por `autenticar` (401 con `codigo: 'SIN_SESION'`), `exigirPasswordVigente` (403) y el rol: el **encargado** y el **administrador** registran, consultan y corrigen; el usuario no entra (403).
+Issue #8. Todas las rutas pasan por `autenticar` (401 con `codigo: 'SIN_SESION'`), `exigirPasswordVigente` (403) y el rol: el **encargado** y el **administrador** registran, consultan, corrigen y eliminan; el usuario no entra (403).
 
 | Ruta | Respuesta |
 |------|-----------|
@@ -421,6 +421,7 @@ Issue #8. Todas las rutas pasan por `autenticar` (401 con `codigo: 'SIN_SESION'`
 | `GET /api/prestamos/:id` | 200 · 404 (también si el id no es un número) |
 | `POST /api/prestamos` | 201 · 400 · 409 |
 | `PATCH /api/prestamos/:id` | 200 · 400 · 404 · 409 (ya devuelto) |
+| `DELETE /api/prestamos/:id` | 200 · 400 (sin motivo) · 404 · 409 (ya devuelto) |
 | `GET /api/personas` | 200 con los nombres que ya recibieron equipo, para sugerirlos |
 
 ### Registrar
@@ -430,14 +431,26 @@ El cuerpo lleva `equipoId`, `persona` (el nombre de quien recibe), `fechaSalida`
 - **La salida puede ser de hoy o de los 7 días anteriores**, para anotar tarde un préstamo que ya ocurrió. El servidor no sabe en qué zona horaria está quien registra, así que acepta un día de margen a cada lado; el formulario limita la ventana exacta con la fecha local.
 - **La fecha prevista es posterior a la salida.** Lo avisa el formulario, lo comprueba el servidor y lo impone la base (`prestamo_fechas_ck`).
 - **La salida no puede ser anterior a la última devolución del equipo.** El índice «un equipo, un préstamo abierto» solo protege los préstamos *abiertos*; sin esta regla, anotar tarde podría dejar un historial que diga que el equipo estuvo con dos personas a la vez (409: «Este equipo se devolvió el 3 dic 2026: la salida no puede ser anterior»).
-- **Un equipo que no existe responde 400** (el dato inválido viene en el cuerpo, igual que un tipo inexistente al crear un equipo). Uno prestado, en mantenimiento o de baja responde **409** «El equipo ya no está disponible».
+- **Un equipo que no existe responde 400** (el dato inválido viene en el cuerpo, igual que un tipo inexistente al crear un equipo). Esa respuesta lleva `codigo: 'EQUIPO_NO_EXISTE'`: el cliente decide con el código (recargar su lista de equipos) y no con el texto, para que el mensaje se pueda reescribir sin romper nada, igual que `SIN_SESION` en `api.ts`. Uno prestado, en mantenimiento o de baja responde **409** «El equipo ya no está disponible».
 - **Todo o nada, en una sola sentencia.** `registrarPrestamo` pasa el equipo a `prestado` solo si estaba `disponible`, crea la persona si hace falta e inserta el préstamo, todo dentro de un `WITH`. `ConsultaBd` no ofrece `BEGIN`/`COMMIT`, pero PostgreSQL ejecuta cada sentencia de forma atómica: si el equipo ya no está libre, no se crea ni la persona. Es la misma técnica que «dar de baja» en equipos.
 
 ### Corregir
-Corregir es cambiar la **fecha prevista** y/o la **nota** de un préstamo **abierto** (un préstamo devuelto responde 409). Cambiar el equipo o la persona no se permite: si se registró mal, se elimina (Issue #10) y se registra de nuevo.
+Corregir es cambiar la **fecha prevista** y/o la **nota** de un préstamo **abierto** (un préstamo devuelto responde 409). Cambiar el equipo o la persona no se permite: si se registró mal, se elimina (ver «Eliminar») y se registra de nuevo.
 
 - Si la fecha prevista cambia, la misma sentencia anota `corregir_fecha` en la auditoría con `datos = { fecha_prevista: { antes, despues } }` y el `motivo`, que es opcional. Cambiar solo la nota no se audita.
 - La nueva fecha no tiene límite hacia atrás (corregir sirve para arreglar registros); basta con que siga siendo posterior a la salida.
+
+### Eliminar (Issue #10)
+`DELETE /api/prestamos/:id` con `{ "motivo": "..." }`. Sirve para un préstamo que se registró **por error** (equipo o persona equivocados) y que **no tiene devolución**. Si ya se devolvió, es historia real y responde 409 «El préstamo ya se devolvió y no se puede eliminar».
+
+- **El motivo es obligatorio.** Se recorta; vacío, solo espacios o más de 500 caracteres es 400. No es un capricho de la pantalla: la base misma lo exige (`auditoria_motivo_ck`) cuando la acción es `eliminar_prestamo`.
+- **Todo o nada, en una sola sentencia**, igual que «eliminar equipo»: un `WITH` borra el préstamo (`where fecha_devolucion is null`), deja el equipo `disponible` y escribe en `auditoria`. Si algo falla, no pasa nada de lo demás; si el préstamo ya no existe, no se escribe auditoría.
+- **Qué queda en la auditoría:** `accion = 'eliminar_prestamo'`, `registro_id` = id del préstamo, quién lo eliminó, el motivo y los datos mínimos (`equipo_id`, `persona` (el nombre), `fecha_salida`, `fecha_prevista`, `registrado_por` (el nombre) y `registrado_por_id`, porque un nombre puede cambiar y el id sigue identificando a la cuenta). Como el préstamo ya no existe, estos datos son lo único que queda de él.
+- **Dos eliminaciones a la vez:** la segunda espera el bloqueo de la fila, ya no la encuentra y responde 404; una sola fila de auditoría.
+- **La persona sin uso se borra** (si no tiene otros préstamos ni cuenta): si el error fue escribir mal el nombre, ese nombre mal escrito no sigue saliendo en las sugerencias de «Recibe». Es un segundo paso, aparte: si otro registro acaba de usar a esa persona, la base no deja borrarla (llave foránea) y ese error se ignora, así que nunca estorba a un registro simultáneo. Cualquier otro fallo de ese paso solo se anota en el log, porque el préstamo ya está eliminado y auditado: responder 500 haría creer que no se eliminó.
+- **En la pantalla:** el botón «Eliminar por error» del detalle (solo con el préstamo abierto) abre la ventana del boceto, con el motivo obligatorio. Si sale bien, se vuelve a la lista con el aviso «Préstamo PR-… eliminado. El equipo quedó disponible.»; si el servidor lo rechaza (por ejemplo, alguien lo devolvió mientras tanto), el error se ve dentro de la ventana y la pantalla se pone al día: con un 404 (otra persona ya lo eliminó) se vuelve a la lista, y con un 409 se cierra la ventana (su botón solo podría fallar otra vez), se recarga el detalle, que deja de ofrecer «Eliminar por error», y el motivo queda como aviso en la página.
+
+![Ventana para eliminar un préstamo con motivo](capturas/22-eliminar-prestamo.jpg)
 
 ### Navegación con direcciones (React Router)
 Desde este issue la aplicación usa **React Router**: cada pantalla tiene su dirección, así que funcionan el botón «atrás», recargar la página y los enlaces a un préstamo.
@@ -459,9 +472,9 @@ Siguen los bocetos 07, 09, 10, 11 y 20.
 - **Lista:** equipo, con quién está, salida, vencimiento y estado («Quedan 3 días», «Vence hoy», «2 días tarde», «Devuelto»), calculado con la fecha **local** de quien mira. Buscador por equipo o persona sin importar mayúsculas ni acentos.
 - **Registrar:** los equipos disponibles como fichas, «Recibe» con sugerencias de los nombres existentes, fechas con su ventana permitida y una vista previa del comprobante (`PR-····` hasta guardar). El botón se desactiva mientras se envía, así que un doble clic no registra dos veces. Si alguien se adelantó con el equipo, sale la ventana «acaba de salir» (ver abajo) y se recargan los disponibles.
 - **Confirmación:** justo después de registrar, el detalle muestra primero «Préstamo registrado» con el comprobante. «Ver préstamo» la quita; al recargar también se ve el detalle normal.
-- **Detalle:** número grande del equipo, responsable, fechas, nota y quién lo registró. «Corregir fecha o nota» abre una ventana con la fecha prevista, la nota y el motivo. «Registrar devolución» y «Eliminar» llegan con los Issues #11 y #10.
+- **Detalle:** número grande del equipo, responsable, fechas, nota y quién lo registró. «Corregir fecha o nota» abre una ventana con la fecha prevista, la nota y el motivo. «Eliminar por error» abre la ventana de eliminar (solo si el préstamo está abierto). «Registrar devolución» llega con el Issue #11.
 
-Capturas: `docs/capturas/17-prestamos.jpg`, `18-registrar-prestamo.jpg`, `19-prestamo-registrado.jpg`, `20-detalle-prestamo.jpg` y `21-alguien-se-adelanto.jpg`.
+Capturas: `docs/capturas/17-prestamos.jpg`, `18-registrar-prestamo.jpg`, `19-prestamo-registrado.jpg`, `20-detalle-prestamo.jpg`, `21-alguien-se-adelanto.jpg` y `22-eliminar-prestamo.jpg`.
 
 ### Un equipo, un préstamo abierto (Issue #9)
 Es la regla que nunca se recorta: si un equipo pudiera tener dos préstamos abiertos, tendría dos responsables y Relevo dejaría de saber quién lo tiene.
@@ -475,8 +488,10 @@ Es la regla que nunca se recorta: si un equipo pudiera tener dos préstamos abie
 ### Pruebas
 `servidor/pruebas/prestamos/validacion.test.ts` (13 pruebas): el nombre normalizado, la ventana de la salida con su margen, el orden de las fechas, fechas que no existen, el equipo, los largos máximos y la corrección (sin nada que corregir, vaciar la nota, sin límite hacia atrás). El id de la URL se prueba una sola vez para todas las rutas, en `servidor/pruebas/validacion.test.ts`.
 
-`servidor/pruebas/prestamos/prestamos.test.ts` (20 pruebas, con la base real): permisos de cada rol, registrar (persona nueva y reutilizada con otras mayúsculas, equipo prestado, en mantenimiento, de baja o inexistente sin dejar rastro, la regla de la última devolución, dos registros a la vez con el mismo nombre nuevo, y **cinco registros a la vez del mismo equipo**: uno 201, cuatro 409 que señalan al ganador, un solo préstamo abierto y ninguna persona de más), consultar (lista, detalle, 404) y corregir (una sola fila de auditoría con antes y después, sin rastro si la fecha no cambia o solo cambia la nota, 400 con fechas al revés, 409 si ya se devolvió, y **varias correcciones a la vez** con la auditoría encadenada).
+`servidor/pruebas/prestamos/prestamos.test.ts` (30 pruebas, con la base real): permisos de cada rol, registrar (persona nueva y reutilizada con otras mayúsculas, equipo prestado, en mantenimiento, de baja o inexistente sin dejar rastro, la regla de la última devolución, dos registros a la vez con el mismo nombre nuevo, y **cinco registros a la vez del mismo equipo**: uno 201, cuatro 409 que señalan al ganador, un solo préstamo abierto y ninguna persona de más), consultar (lista, detalle, 404) y corregir (una sola fila de auditoría con antes y después, sin rastro si la fecha no cambia o solo cambia la nota, 400 con fechas al revés, 409 si ya se devolvió, y **varias correcciones a la vez** con la auditoría encadenada) y eliminar (equipo liberado y una sola fila de auditoría con los datos mínimos, 400 sin motivo o con solo espacios o de más de 500, 409 si ya se devolvió, 404, la persona sin uso se borra y con otro préstamo o con cuenta se conserva, **tres eliminaciones a la vez** y **eliminar mientras se registra con la misma persona**, y que el equipo se pueda volver a prestar).
 
-`cliente/pruebas/prestamos.test.ts` y `cliente/pruebas/api.test.ts`: `leerConflicto` (acepta el conflicto y rechaza formas raras), `haceCuanto` (segundos, minutos, fecha con hora, y reloj atrasado) y que `pedir()` deje pasar el cuerpo de un error. La ventana se comprobó en el navegador.
+`servidor/pruebas/prestamos/datos.test.ts` (2 pruebas, con una base falsa): si el paso que borra la persona sin uso falla, el préstamo ya borrado se da por eliminado y el fallo queda en el log; si es la llave foránea (otro registro acaba de usar a la persona), se ignora sin avisar.
+
+`cliente/pruebas/prestamos.test.ts` y `cliente/pruebas/api.test.ts`: `leerConflicto` (acepta el conflicto y rechaza formas raras), `haceCuanto` (segundos, minutos, fecha con hora, y reloj atrasado) que `pedir()` deje pasar el cuerpo de un error y su código HTTP (`estado`), y `listaVieja` (cuándo un error pide recargar la lista de equipos: un 409, o un 400 con el código `EQUIPO_NO_EXISTE`; el texto solo no basta). Las ventanas se comprobaron en el navegador.
 
 `cliente/pruebas/` (17 pruebas nuevas): la fecha local frente a la UTC, sumar y restar días cruzando meses y años, el estado y su texto en singular y plural, la búsqueda sin acentos, el número del comprobante, la ventana del formulario y la navegación de cada rol.

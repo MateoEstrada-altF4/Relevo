@@ -5,12 +5,18 @@ import { conId, idDe } from '../conId.ts';
 import {
   buscarPrestamo,
   corregirPrestamo,
+  eliminarPrestamo,
   listarPersonas,
   listarPrestamos,
   registrarPrestamo,
 } from './datos.ts';
 import { fechaLegible } from './modelo.ts';
-import { MENSAJE_ORDEN_FECHAS, validarCorreccion, validarPrestamoNuevo } from './validacion.ts';
+import {
+  MENSAJE_ORDEN_FECHAS,
+  validarCorreccion,
+  validarEliminacion,
+  validarPrestamoNuevo,
+} from './validacion.ts';
 
 const NO_EXISTE = { error: 'El préstamo no existe' };
 
@@ -28,7 +34,7 @@ function exigirAcceso(bd: ConsultaBd) {
 }
 
 // Préstamos. Todas las rutas pasan por: autenticar (401), exigirPasswordVigente (403) y el rol:
-// el encargado y el administrador registran, consultan y corrigen; el usuario no entra.
+// el encargado y el administrador registran, consultan, corrigen y eliminan; el usuario no entra.
 export function crearRutasPrestamos({ bd }: { bd: ConsultaBd }): Router {
   const router = Router();
   router.use(exigirAcceso(bd));
@@ -57,7 +63,8 @@ export function crearRutasPrestamos({ bd }: { bd: ConsultaBd }): Router {
       res.status(201).json({ prestamo: resultado.prestamo });
     } else if (resultado.problema === 'no-existe') {
       // El dato inválido viene en el cuerpo (no en la URL): es 400, como un tipo inexistente.
-      res.status(400).json({ error: 'El equipo no existe' });
+      // El código es lo que lee el cliente (para recargar su lista); el mensaje puede cambiar.
+      res.status(400).json({ error: 'El equipo no existe', codigo: 'EQUIPO_NO_EXISTE' });
     } else if (resultado.problema === 'devuelto-despues') {
       res.status(409).json({
         error: `Este equipo se devolvió el ${fechaLegible(resultado.fecha)}: la salida no puede ser anterior`,
@@ -87,6 +94,28 @@ export function crearRutasPrestamos({ bd }: { bd: ConsultaBd }): Router {
       res.status(409).json({ error: 'El préstamo ya se devolvió y no se puede corregir' });
     } else {
       res.status(400).json({ error: MENSAJE_ORDEN_FECHAS });
+    }
+  });
+
+  // Eliminar: solo un préstamo abierto que se registró por error, con motivo (ver eliminarPrestamo).
+  router.delete('/:id', conIdPrestamo, async (req, res) => {
+    const lectura = validarEliminacion(req.body);
+    if ('error' in lectura) {
+      res.status(400).json({ error: lectura.error });
+      return;
+    }
+    const resultado = await eliminarPrestamo(
+      bd,
+      idDe(res),
+      lectura.datos.motivo,
+      usuarioActual(res).id,
+    );
+    if (resultado === 'eliminado') {
+      res.json({ eliminado: true });
+    } else if (resultado === 'no-existe') {
+      res.status(404).json(NO_EXISTE);
+    } else {
+      res.status(409).json({ error: 'El préstamo ya se devolvió y no se puede eliminar' });
     }
   });
 
