@@ -194,6 +194,17 @@ describe('la vista de la lista en la dirección', () => {
     assert.equal(parametrosDeVista({ estado: 'todos', q: '  ', pagina: 1 }).toString(), '');
   });
 
+  test('una búsqueda de más de 500 caracteres se recorta: el servidor la rechazaría con un 400 que «Reintentar» no arregla', () => {
+    const largo = 'a'.repeat(600);
+    const params = parametrosDeVista({ estado: 'todos', q: largo, pagina: 1 });
+    assert.equal(params.get('q')?.length, 500);
+    const url = new URL(
+      urlConsulta({ estado: 'todos', q: largo, pagina: 1 }, '2026-12-10'),
+      'http://x',
+    );
+    assert.equal(url.searchParams.get('q')?.length, 500);
+  });
+
   test('urlConsulta siempre lleva hoy y escapa la búsqueda', () => {
     assert.equal(
       urlConsulta({ estado: 'todos', q: '', pagina: 1 }, '2026-12-10'),

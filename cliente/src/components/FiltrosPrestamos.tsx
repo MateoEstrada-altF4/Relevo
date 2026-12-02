@@ -16,18 +16,21 @@ export default function FiltrosPrestamos({
   alElegir,
 }: {
   activo: FiltroEstado;
-  conteos: PaginaPrestamos['conteos'];
+  // Sin conteos (la lista no cargó) las pastillas salen sin número.
+  conteos?: PaginaPrestamos['conteos'];
   alElegir: (estado: FiltroEstado) => void;
 }) {
-  const cantidad: Record<FiltroEstado, number> = {
-    ...conteos,
-    todos: conteos.activos + conteos.vencidos + conteos.devueltos,
+  const cantidad = (estado: FiltroEstado): number | null => {
+    if (!conteos) return null;
+    return estado === 'todos'
+      ? conteos.activos + conteos.vencidos + conteos.devueltos
+      : conteos[estado];
   };
   return (
     <div className="flex flex-wrap gap-2.5" role="group" aria-label="Filtrar por estado">
       {(Object.keys(ETIQUETAS) as FiltroEstado[]).map((estado) => (
         <Pastilla key={estado} activa={activo === estado} alPulsar={() => alElegir(estado)}>
-          {ETIQUETAS[estado]} {cantidad[estado]}
+          {ETIQUETAS[estado]} {cantidad(estado)}
         </Pastilla>
       ))}
     </div>

@@ -119,7 +119,9 @@ export function vistaDesdeUrl(params: URLSearchParams): VistaLista {
 export function parametrosDeVista(vista: VistaLista): URLSearchParams {
   const params = new URLSearchParams();
   if (vista.estado !== 'todos') params.set('estado', vista.estado);
-  const q = vista.q.trim();
+  // El servidor rechaza una búsqueda de más de LARGO_MAX_NOTA caracteres (400): se recorta aquí, para
+  // que pegar un texto larguísimo no deje la lista en un error que reintentar no arregla.
+  const q = vista.q.trim().slice(0, LARGO_MAX_NOTA);
   if (q !== '') params.set('q', q);
   if (vista.pagina > 1) params.set('pagina', String(vista.pagina));
   return params;

@@ -103,6 +103,17 @@ export default function Prestamos() {
         <Aviso alCerrar={descartarDevuelto}>Préstamo {devuelto} devuelto.</Aviso>
       )}
 
+      {/* Los filtros y el buscador se quedan aunque la lista falle: si no, un error que se repite
+          (por ejemplo, una búsqueda que el servidor rechaza) no tendría salida. */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <FiltrosPrestamos
+          activo={vista.estado}
+          conteos={pagina?.conteos}
+          alElegir={(estado) => irA({ estado, pagina: 1 })}
+        />
+        <Buscador valor={escrito} alCambiar={setEscrito} texto="Buscar equipo o persona" />
+      </div>
+
       {carga.estado === 'cargando' && <p className="m-0 text-rl-suave">Cargando los préstamos…</p>}
 
       {carga.estado === 'error' && (
@@ -111,17 +122,6 @@ export default function Prestamos() {
 
       {carga.estado === 'listo' && (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            {pagina && (
-              <FiltrosPrestamos
-                activo={vista.estado}
-                conteos={pagina.conteos}
-                alElegir={(estado) => irA({ estado, pagina: 1 })}
-              />
-            )}
-            <Buscador valor={escrito} alCambiar={setEscrito} texto="Buscar equipo o persona" />
-          </div>
-
           {visibles.length === 0 ? (
             <p className="m-0 rounded-[10px] border border-rl-linea bg-white px-5 py-6 text-rl-suave">
               {textoVacio(vista)}
