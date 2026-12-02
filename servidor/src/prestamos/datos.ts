@@ -117,6 +117,12 @@ const CON_ACENTO = pares.map(([con]) => con).join('');
 const SIN_ACENTO = pares.map(([, simple]) => simple).join('');
 const plegar = (texto: string) => `translate(lower(${texto}), '${CON_ACENTO}', '${SIN_ACENTO}')`;
 
+// El texto donde se busca: el nombre del equipo tal como lo ve la persona ("Laptop 07", el tipo
+// con su número de dos cifras) y el de quien lo tiene. DEBE coincidir con `nombreDe` en
+// cliente/src/formato.ts: si ese formato cambia, la búsqueda dejaría de encontrar lo que se ve en
+// pantalla (hay una prueba que busca por el nombre visible y avisa si se separan).
+const TEXTO_BUSCABLE = `t.nombre || ' ' || case when e.numero < 10 then '0' || e.numero else e.numero::text end || ' ' || pe.nombre`;
+
 // Para que `%`, `_` y `\\` de lo que escribe la persona se busquen como texto y no como comodines.
 const escaparLike = (texto: string) => texto.replace(/[\\%_]/g, '\\$&');
 
@@ -145,7 +151,7 @@ export async function listarPrestamos(
   if (consulta.q !== '') {
     const buscado = parametro(escaparLike(consulta.q));
     condiciones.push(
-      `${plegar(`t.nombre || ' ' || case when e.numero < 10 then '0' || e.numero else e.numero::text end || ' ' || pe.nombre`)}
+      `${plegar(TEXTO_BUSCABLE)}
          like '%' || ${plegar(`${buscado}::text`)} || '%' escape '\\'`,
     );
   }

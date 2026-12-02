@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect } from 'react';
 import type { ReactNode } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import Buscador from './components/Buscador.tsx';
 import { Boton, ErrorConReintento, Titulo } from './components/Controles.tsx';
 import { Celda, Tabla } from './components/Tabla.tsx';
@@ -9,10 +9,11 @@ import { Icono } from './components/Iconos.tsx';
 import Paginacion from './components/Paginacion.tsx';
 import PildoraPrestamo from './components/PildoraPrestamo.tsx';
 import { fechaCorta, nombreDe } from './formato.ts';
-import { estadoDe, hoyLocal, parametrosDeVista, vistaDesdeUrl } from './prestamos.ts';
+import { estadoDe, hoyLocal } from './prestamos.ts';
 import type { FiltroEstado, VistaLista } from './prestamos.ts';
 import { useMarcaDeNavegacion } from './useMarcaDeNavegacion.ts';
 import { usePrestamos } from './usePrestamos.ts';
+import { useVistaDeLista } from './useVistaDeLista.ts';
 
 const esTexto = (valor: unknown): valor is string => typeof valor === 'string';
 
@@ -28,15 +29,11 @@ function textoVacio(vista: VistaLista): string {
   return porEstado[vista.estado];
 }
 
-// Cuánto espera el buscador después de la última tecla antes de pedir (no una petición por tecla).
-const ESPERA_BUSQUEDA_MS = 300;
-
 // Lista de préstamos (boceto 10/20): primero los abiertos, del que vence antes al que vence
 // después, y luego los devueltos (el orden lo da el servidor). El estado se calcula con la
 // fecha local de quien mira. Los filtros Activos / Vencidos / Devueltos, la búsqueda y las páginas los resuelve el servidor y viven en la dirección (?estado=…&q=…&pagina=…).
 export default function Prestamos() {
-  const [params, setParams] = useSearchParams();
-  const vista = vistaDesdeUrl(params);
+  const { vista, escrito, setEscrito, irA, corregirPagina, parametros } = useVistaDeLista();
   const { carga, recargar, actualizando } = usePrestamos(vista);
   const navegar = useNavigate();
   // Al volver de eliminar un préstamo llega "eliminado" (comprobante y equipo).
@@ -44,75 +41,21 @@ export default function Prestamos() {
   // Y al volver de devolver uno, "devuelto" (también comprobante y equipo).
   const [devuelto, descartarDevuelto] = useMarcaDeNavegacion('devuelto', esTexto);
 
-  // Lo que se escribe en el buscador pasa a la dirección tras una pausa corta (siempre desde la
-  // página 1). El texto se guarda aparte: la dirección lo recorta, y escribir "ana " con el
-  // espacio final no debe perderlo. Si la dirección cambia por fuera (atrás, adelante), el texto
-  // la sigue.
-  const [escrito, setEscrito] = useState(vista.q);
-  // La dirección de ahora, para leerla cuando vence la espera sin que el efecto dependa de ella:
-  // si dependiera, cada cambio de dirección lo reiniciaría y escribiría una navegación de más.
-  const direccion = useRef({ params, setParams });
-  useEffect(() => {
-    direccion.current = { params, setParams };
-  });
-  useEffect(() => {
-    const espera = setTimeout(() => {
-      const { params: actuales, setParams: escribir } = direccion.current;
-      const actual = vistaDesdeUrl(actuales);
-      const q = escrito.trim();
-      // Si la dirección ya tiene esta búsqueda no hay nada que escribir (ni una entrada nueva).
-      if (q === actual.q) return;
-      escribir(parametrosDeVista({ ...actual, q, pagina: 1 }), { replace: true });
-    }, ESPERA_BUSQUEDA_MS);
-    return () => clearTimeout(espera);
-  }, [escrito]);
-  // Ajuste durante el render (lo que React recomienda en vez de un efecto): cuando la dirección
-  // trae otra búsqueda, el texto la sigue.
-  const [qVista, setQVista] = useState(vista.q);
-  if (qVista !== vista.q) {
-    setQVista(vista.q);
-    setEscrito((actual) => (actual.trim() === vista.q ? actual : vista.q));
-  }
-
-  const ultimaPedida = useRef(parametrosDeVista(vista).toString());
-  const textoParams = params.toString();
-  useEffect(() => {
-    ultimaPedida.current = parametrosDeVista(
-      vistaDesdeUrl(new URLSearchParams(textoParams)),
-    ).toString();
-  }, [textoParams]);
-
-  // Cambiar de filtro o de página reescribe la dirección (sin la búsqueda a medias: esa la
-  // escribe el efecto de arriba). Cambiar de filtro vuelve a la página 1.
-  function irA(cambios: Partial<VistaLista>) {
-    const siguiente = parametrosDeVista({ ...vista, ...cambios });
-    // Pedir lo que ya se pidió (o se está viendo) no escribe otra entrada igual en el historial:
-    // un doble clic llega antes de que la dirección cambie, así que se compara con lo último
-    // pedido y no solo con la vista de este render.
-    if (siguiente.toString() === ultimaPedida.current) return;
-    ultimaPedida.current = siguiente.toString();
-    setParams(siguiente);
-  }
-
   // Al abrir un préstamo se guarda la vista de la lista: así "Volver" y las salidas del detalle
   // regresan a ella.
-  const alDetalle = { lista: params.toString() };
+  const alDetalle = { lista: parametros };
 
   const hoy = hoyLocal();
   const pagina = carga.estado === 'listo' ? carga.datos : null;
   const visibles = pagina?.prestamos ?? [];
 
-  // Si se pidió una página que no existe (?pagina=999), el servidor devuelve la última: la
-  // dirección se corrige a esa, sin entrada nueva en el historial. Solo con la respuesta de la
-  // vista que se pide ahora (no mientras se ve la anterior atenuada).
+  // Si se pidió una página que no existe (?pagina=999), el servidor devuelve la última y la
+  // dirección se corrige a esa. Solo con la respuesta de la vista que se pide ahora (no mientras se
+  // ve la anterior atenuada).
   const paginaReal = pagina !== null && !actualizando ? pagina.pagina : null;
   useEffect(() => {
-    if (paginaReal === null) return;
-    const { params: actuales, setParams: escribir } = direccion.current;
-    const actual = vistaDesdeUrl(actuales);
-    if (actual.pagina === paginaReal) return;
-    escribir(parametrosDeVista({ ...actual, pagina: paginaReal }), { replace: true });
-  }, [paginaReal]);
+    if (paginaReal !== null) corregirPagina(paginaReal);
+  }, [paginaReal, corregirPagina]);
 
   return (
     <>

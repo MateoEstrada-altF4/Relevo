@@ -985,6 +985,17 @@ describe('/api/prestamos con la base de datos real', () => {
       assert.deepEqual(idsDe(porEquipo), [prestamo.id]);
     });
 
+    test('se encuentra por el nombre visible del equipo, con su número de dos cifras', async () => {
+      const marca = token();
+      const prestamo = await prestar(`${PREFIJO_PERSONA} ${marca}`, 0, 7);
+      // Igual que `nombreDe` en el cliente: tipo con mayúscula inicial + número de dos cifras.
+      const tipo = prestamo.equipo.tipo;
+      const visible = `${tipo[0].toUpperCase()}${tipo.slice(1)} ${String(prestamo.equipo.numero).padStart(2, '0')}`;
+      assert.deepEqual(idsDe(await lista({ q: `${visible} ${PREFIJO_PERSONA} ${marca}` })), [
+        prestamo.id,
+      ]);
+    });
+
     test('la búsqueda ignora cualquier tilde, no solo las del español', async () => {
       const marca = token();
       const prestamo = await prestar(`${PREFIJO_PERSONA} João Çelik Åsa Žofia ${marca}`, 0, 7);
