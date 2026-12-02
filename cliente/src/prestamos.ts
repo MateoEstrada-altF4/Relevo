@@ -127,6 +127,19 @@ export function parametrosDeVista(vista: VistaLista): URLSearchParams {
   return params;
 }
 
+// La vista de la lista desde la que se abrió un préstamo viaja en `location.state` como
+// { lista: "estado=vencidos&pagina=2" }, para que "Volver" y las salidas del detalle (devolver,
+// eliminar) regresen a ella y no a "Todos, página 1". Devuelve la dirección con su búsqueda
+// ("?estado=vencidos&pagina=2"), o "" si no hay nada que recordar. Se pasa por vistaDesdeUrl y
+// parametrosDeVista: el estado de navegación es texto libre y no debe colar parámetros ajenos.
+export function busquedaDeLista(estado: unknown): string {
+  if (typeof estado !== 'object' || estado === null) return '';
+  const lista = (estado as { lista?: unknown }).lista;
+  if (typeof lista !== 'string') return '';
+  const params = parametrosDeVista(vistaDesdeUrl(new URLSearchParams(lista))).toString();
+  return params === '' ? '' : `?${params}`;
+}
+
 // La petición de la lista. Lleva SIEMPRE la fecha de hoy de quien mira: de ella depende qué está
 // vencido, y el servidor puede estar en otro día (ver hoyLocal).
 export function urlConsulta(vista: VistaLista, hoy: string): string {

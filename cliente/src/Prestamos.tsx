@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import Buscador from './components/Buscador.tsx';
@@ -37,7 +37,7 @@ const ESPERA_BUSQUEDA_MS = 300;
 export default function Prestamos() {
   const [params, setParams] = useSearchParams();
   const vista = vistaDesdeUrl(params);
-  const { carga, recargar } = usePrestamos(vista);
+  const { carga, recargar, actualizando } = usePrestamos(vista);
   const navegar = useNavigate();
   // Al volver de eliminar un préstamo llega "eliminado" (comprobante y equipo).
   const [eliminado, descartarEliminado] = useMarcaDeNavegacion('eliminado', esTexto);
@@ -70,11 +70,29 @@ export default function Prestamos() {
     setEscrito((actual) => (actual.trim() === vista.q ? actual : vista.q));
   }
 
+  const ultimaPedida = useRef(parametrosDeVista(vista).toString());
+  const textoParams = params.toString();
+  useEffect(() => {
+    ultimaPedida.current = parametrosDeVista(
+      vistaDesdeUrl(new URLSearchParams(textoParams)),
+    ).toString();
+  }, [textoParams]);
+
   // Cambiar de filtro o de página reescribe la dirección (sin la búsqueda a medias: esa la
   // escribe el efecto de arriba). Cambiar de filtro vuelve a la página 1.
   function irA(cambios: Partial<VistaLista>) {
-    setParams(parametrosDeVista({ ...vista, ...cambios }));
+    const siguiente = parametrosDeVista({ ...vista, ...cambios });
+    // Pedir lo que ya se pidió (o se está viendo) no escribe otra entrada igual en el historial:
+    // un doble clic llega antes de que la dirección cambie, así que se compara con lo último
+    // pedido y no solo con la vista de este render.
+    if (siguiente.toString() === ultimaPedida.current) return;
+    ultimaPedida.current = siguiente.toString();
+    setParams(siguiente);
   }
+
+  // Al abrir un préstamo se guarda la vista de la lista: así "Volver" y las salidas del detalle
+  // regresan a ella.
+  const alDetalle = { lista: params.toString() };
 
   const hoy = hoyLocal();
   const pagina = carga.estado === 'listo' ? carga.datos : null;
@@ -122,51 +140,56 @@ export default function Prestamos() {
 
       {carga.estado === 'listo' && (
         <>
-          {visibles.length === 0 ? (
-            <p className="m-0 rounded-[10px] border border-rl-linea bg-white px-5 py-6 text-rl-suave">
-              {textoVacio(vista)}
-            </p>
-          ) : (
-            <Tabla
-              columnas={['Equipo', 'Con', 'Sale', 'Vence', 'Estado']}
-              densidad="amplia"
-              anchoMinimo="min-w-[640px]"
-            >
-              {visibles.map((prestamo) => (
-                // Toda la fila abre el detalle; el enlace del nombre es el camino con teclado.
-                <tr
-                  key={prestamo.id}
-                  onClick={(evento) => {
-                    // Un clic en el enlace del nombre ya navega (o abre otra pestaña con
-                    // Ctrl): la fila no debe navegar otra vez, o "atrás" necesitaría dos clics.
-                    if ((evento.target as Element).closest('a')) return;
-                    void navegar(`/prestamos/${prestamo.id}`);
-                  }}
-                  className="min-h-[62px] cursor-pointer border-b border-rl-linea last:border-b-0 hover:bg-rl-hover"
-                >
-                  <Celda>
-                    <Link
-                      to={`/prestamos/${prestamo.id}`}
-                      className="font-bold text-rl-tinta hover:underline"
-                    >
-                      {nombreDe(prestamo.equipo)}
-                    </Link>
-                  </Celda>
-                  <Celda>{prestamo.persona}</Celda>
-                  <Celda className="text-sm">{fechaCorta(prestamo.fechaSalida, false)}</Celda>
-                  <Celda className="text-sm">{fechaCorta(prestamo.fechaPrevista, false)}</Celda>
-                  <Celda>
-                    <PildoraPrestamo estado={estadoDe(prestamo, hoy)} />
-                  </Celda>
-                </tr>
-              ))}
-            </Tabla>
-          )}
+          {/* Mientras llega la vista nueva se ve la anterior, atenuada. */}
+          <div aria-busy={actualizando} className={actualizando ? 'opacity-60' : undefined}>
+            {visibles.length === 0 ? (
+              <p className="m-0 rounded-[10px] border border-rl-linea bg-white px-5 py-6 text-rl-suave">
+                {textoVacio(vista)}
+              </p>
+            ) : (
+              <Tabla
+                columnas={['Equipo', 'Con', 'Sale', 'Vence', 'Estado']}
+                densidad="amplia"
+                anchoMinimo="min-w-[640px]"
+              >
+                {visibles.map((prestamo) => (
+                  // Toda la fila abre el detalle; el enlace del nombre es el camino con teclado.
+                  <tr
+                    key={prestamo.id}
+                    onClick={(evento) => {
+                      // Un clic en el enlace del nombre ya navega (o abre otra pestaña con
+                      // Ctrl): la fila no debe navegar otra vez, o "atrás" necesitaría dos clics.
+                      if ((evento.target as Element).closest('a')) return;
+                      void navegar(`/prestamos/${prestamo.id}`, { state: alDetalle });
+                    }}
+                    className="min-h-[62px] cursor-pointer border-b border-rl-linea last:border-b-0 hover:bg-rl-hover"
+                  >
+                    <Celda>
+                      <Link
+                        to={`/prestamos/${prestamo.id}`}
+                        state={alDetalle}
+                        className="font-bold text-rl-tinta hover:underline"
+                      >
+                        {nombreDe(prestamo.equipo)}
+                      </Link>
+                    </Celda>
+                    <Celda>{prestamo.persona}</Celda>
+                    <Celda className="text-sm">{fechaCorta(prestamo.fechaSalida, false)}</Celda>
+                    <Celda className="text-sm">{fechaCorta(prestamo.fechaPrevista, false)}</Celda>
+                    <Celda>
+                      <PildoraPrestamo estado={estadoDe(prestamo, hoy)} />
+                    </Celda>
+                  </tr>
+                ))}
+              </Tabla>
+            )}
+          </div>
 
           {pagina && (
             <Paginacion
               pagina={pagina.pagina}
               paginas={pagina.paginas}
+              ocupada={actualizando}
               alIr={(destino) => irA({ pagina: destino })}
             />
           )}

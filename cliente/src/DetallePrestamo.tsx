@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { pedir } from './api.ts';
 import Comprobante from './components/Comprobante.tsx';
 import { Alerta, Boton, ErrorConReintento, Titulo } from './components/Controles.tsx';
@@ -11,7 +11,14 @@ import EnlaceVolver from './components/EnlaceVolver.tsx';
 import { Icono } from './components/Iconos.tsx';
 import PildoraPrestamo from './components/PildoraPrestamo.tsx';
 import { dosCifras, fechaCorta, mayusculaInicial, nombreDe } from './formato.ts';
-import { comprobante, estadoDe, hoyLocal, textoEstado, urlPrestamo } from './prestamos.ts';
+import {
+  busquedaDeLista,
+  comprobante,
+  estadoDe,
+  hoyLocal,
+  textoEstado,
+  urlPrestamo,
+} from './prestamos.ts';
 import type { CorreccionPrestamo, DevolucionPrestamo, Prestamo } from './prestamos.ts';
 import { useCarga } from './useCarga.ts';
 import { useMarcaDeNavegacion } from './useMarcaDeNavegacion.ts';
@@ -38,6 +45,8 @@ export default function DetallePrestamo() {
 
 function Detalle({ id }: { id: string }) {
   const navegar = useNavigate();
+  // A la lista se vuelve con la vista desde la que se abrió este préstamo (si vino de ella).
+  const aLista = `/prestamos${busquedaDeLista(useLocation().state)}`;
   // Justo después de registrar llega la marca "registrado": se ve la confirmación una sola vez.
   const [registrado, descartarRegistrado] = useMarcaDeNavegacion('registrado', esVerdadero);
   const recienRegistrado = registrado === true;
@@ -73,7 +82,7 @@ function Detalle({ id }: { id: string }) {
     });
     if (!respuesta.ok) {
       if (respuesta.estado === 404) {
-        void navegar('/prestamos');
+        void navegar(aLista);
       } else if (respuesta.estado === 409) {
         setDevolviendo(false);
         setAviso(respuesta.error);
@@ -82,7 +91,7 @@ function Detalle({ id }: { id: string }) {
       return respuesta.error;
     }
     const devuelto = `${comprobante(prestamo.id)} · ${nombreDe(prestamo.equipo)}`;
-    void navegar('/prestamos', { state: { devuelto } });
+    void navegar(aLista, { state: { devuelto } });
     return null;
   }
 
@@ -100,7 +109,7 @@ function Detalle({ id }: { id: string }) {
     });
     if (!respuesta.ok) {
       if (respuesta.estado === 404) {
-        void navegar('/prestamos');
+        void navegar(aLista);
       } else if (respuesta.estado === 409) {
         setEliminando(false);
         setAviso(respuesta.error);
@@ -109,11 +118,11 @@ function Detalle({ id }: { id: string }) {
       return respuesta.error;
     }
     const eliminado = `${comprobante(prestamo.id)} · ${nombreDe(prestamo.equipo)}`;
-    void navegar('/prestamos', { state: { eliminado } });
+    void navegar(aLista, { state: { eliminado } });
     return null;
   }
 
-  const volver = <EnlaceVolver a="/prestamos" texto="Préstamos" />;
+  const volver = <EnlaceVolver a={aLista} texto="Préstamos" />;
 
   if (carga.estado === 'cargando') {
     return (

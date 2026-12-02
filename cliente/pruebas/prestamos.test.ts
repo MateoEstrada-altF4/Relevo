@@ -7,6 +7,7 @@ import {
   fechasIniciales,
   haceCuanto,
   leerConflicto,
+  busquedaDeLista,
   leerMarca,
   hoyLocal,
   listaVieja,
@@ -241,5 +242,27 @@ describe('las marcas de navegación', () => {
     for (const estado of [null, undefined, 'texto', 5, {}, { otra: 'x' }]) {
       assert.deepEqual(leerMarca(estado, 'eliminado', esTexto), { presente: false, valor: null });
     }
+  });
+});
+
+describe('volver a la lista con la misma vista', () => {
+  test('sin nada guardado, o con algo que no es texto, no hay vista que recordar', () => {
+    for (const estado of [null, undefined, 'texto', 5, {}, { lista: 5 }, { lista: null }]) {
+      assert.equal(busquedaDeLista(estado), '');
+    }
+  });
+
+  test('la vista guardada vuelve como una dirección con su búsqueda', () => {
+    assert.equal(
+      busquedaDeLista({ lista: 'estado=vencidos&q=ana&pagina=2' }),
+      '?estado=vencidos&q=ana&pagina=2',
+    );
+    assert.equal(busquedaDeLista({ lista: 'q=ana+p%C3%A9rez' }), '?q=ana+p%C3%A9rez');
+  });
+
+  test('lo que está mal escrito o por defecto se descarta: no se arrastran parámetros ajenos', () => {
+    assert.equal(busquedaDeLista({ lista: 'estado=cerrados&pagina=0&otra=1' }), '');
+    assert.equal(busquedaDeLista({ lista: 'estado=todos&pagina=1' }), '');
+    assert.equal(busquedaDeLista({ lista: 'estado=devueltos&otra=1' }), '?estado=devueltos');
   });
 });
