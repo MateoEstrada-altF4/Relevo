@@ -985,6 +985,14 @@ describe('/api/prestamos con la base de datos real', () => {
       assert.deepEqual(idsDe(porEquipo), [prestamo.id]);
     });
 
+    test('la búsqueda ignora cualquier tilde, no solo las del español', async () => {
+      const marca = token();
+      const prestamo = await prestar(`${PREFIJO_PERSONA} João Çelik Åsa Žofia ${marca}`, 0, 7);
+      for (const q of [`joao celik asa zofia ${marca}`, `JOÃO ÇELIK ÅSA ŽOFIA ${marca}`]) {
+        assert.deepEqual(idsDe(await lista({ q })), [prestamo.id], q);
+      }
+    });
+
     test('% _ y \\ en la búsqueda se toman como texto, no como comodines', async () => {
       const marca = token();
       await prestar(`${PREFIJO_PERSONA} ${marca}`, 0, 7);

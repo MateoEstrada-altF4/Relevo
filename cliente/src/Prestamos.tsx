@@ -49,19 +49,23 @@ export default function Prestamos() {
   // espacio final no debe perderlo. Si la dirección cambia por fuera (atrás, adelante), el texto
   // la sigue.
   const [escrito, setEscrito] = useState(vista.q);
+  // La dirección de ahora, para leerla cuando vence la espera sin que el efecto dependa de ella:
+  // si dependiera, cada cambio de dirección lo reiniciaría y escribiría una navegación de más.
+  const direccion = useRef({ params, setParams });
+  useEffect(() => {
+    direccion.current = { params, setParams };
+  });
   useEffect(() => {
     const espera = setTimeout(() => {
-      setParams(
-        (previo) => {
-          const actual = vistaDesdeUrl(previo);
-          const q = escrito.trim();
-          return q === actual.q ? previo : parametrosDeVista({ ...actual, q, pagina: 1 });
-        },
-        { replace: true },
-      );
+      const { params: actuales, setParams: escribir } = direccion.current;
+      const actual = vistaDesdeUrl(actuales);
+      const q = escrito.trim();
+      // Si la dirección ya tiene esta búsqueda no hay nada que escribir (ni una entrada nueva).
+      if (q === actual.q) return;
+      escribir(parametrosDeVista({ ...actual, q, pagina: 1 }), { replace: true });
     }, ESPERA_BUSQUEDA_MS);
     return () => clearTimeout(espera);
-  }, [escrito, setParams]);
+  }, [escrito]);
   // Ajuste durante el render (lo que React recomienda en vez de un efecto): cuando la dirección
   // trae otra búsqueda, el texto la sigue.
   const [qVista, setQVista] = useState(vista.q);
@@ -97,6 +101,18 @@ export default function Prestamos() {
   const hoy = hoyLocal();
   const pagina = carga.estado === 'listo' ? carga.datos : null;
   const visibles = pagina?.prestamos ?? [];
+
+  // Si se pidió una página que no existe (?pagina=999), el servidor devuelve la última: la
+  // dirección se corrige a esa, sin entrada nueva en el historial. Solo con la respuesta de la
+  // vista que se pide ahora (no mientras se ve la anterior atenuada).
+  const paginaReal = pagina !== null && !actualizando ? pagina.pagina : null;
+  useEffect(() => {
+    if (paginaReal === null) return;
+    const { params: actuales, setParams: escribir } = direccion.current;
+    const actual = vistaDesdeUrl(actuales);
+    if (actual.pagina === paginaReal) return;
+    escribir(parametrosDeVista({ ...actual, pagina: paginaReal }), { replace: true });
+  }, [paginaReal]);
 
   return (
     <>

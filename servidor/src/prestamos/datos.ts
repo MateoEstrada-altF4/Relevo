@@ -88,10 +88,33 @@ export interface PaginaPrestamos {
   conteos: { activos: number; vencidos: number; devueltos: number };
 }
 
-// "Sin acentos ni mayúsculas": las vocales con tilde y la eñe pasan a su letra simple (la base no
-// trae la extensión unaccent, y así "perez" encuentra a "Pérez").
-const CON_ACENTO = 'áéíóúüñÁÉÍÓÚÜÑ';
-const SIN_ACENTO = 'aeiouunaeiouun';
+// "Sin acentos ni mayúsculas": las letras latinas con tilde pasan a su letra simple (la base no
+// trae la extensión unaccent, y así "perez" encuentra a "Pérez" y "joao" a "João"). Cada letra
+// simple lista sus variantes en minúscula; las mayúsculas se derivan, porque lower() de la base
+// no siempre las convierte. `translate` cambia carácter por carácter, así que las dos cadenas
+// salen de la misma tabla y tienen siempre el mismo largo.
+const VARIANTES: Record<string, string> = {
+  a: 'àáâãäåāăą',
+  c: 'çćĉčċ',
+  d: 'ďđ',
+  e: 'èéêëēĕėęě',
+  g: 'ĝğġģ',
+  i: 'ìíîïĩīĭįı',
+  l: 'ĺļľł',
+  n: 'ñńņň',
+  o: 'òóôõöøōŏő',
+  r: 'ŕŗř',
+  s: 'śŝşš',
+  t: 'ţťŧ',
+  u: 'ùúûüũūŭůűų',
+  y: 'ýÿŷ',
+  z: 'źżž',
+};
+const pares = Object.entries(VARIANTES).flatMap(([simple, variantes]) =>
+  [...variantes, ...variantes.toUpperCase()].map((con) => [con, simple] as const),
+);
+const CON_ACENTO = pares.map(([con]) => con).join('');
+const SIN_ACENTO = pares.map(([, simple]) => simple).join('');
 const plegar = (texto: string) => `translate(lower(${texto}), '${CON_ACENTO}', '${SIN_ACENTO}')`;
 
 // Para que `%`, `_` y `\\` de lo que escribe la persona se busquen como texto y no como comodines.
