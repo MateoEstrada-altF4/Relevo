@@ -138,6 +138,7 @@ export default function FormularioEquipo({
             tipo={tipo}
             numero={aNumero(numero)}
             estado={inicial?.estado ?? 'disponible'}
+            ultimoMantenimiento={inicial?.ultimoMantenimiento ?? null}
             proximoMantenimiento={aTextoONulo(proximo)}
             tieneHistorial={inicial?.tieneHistorial}
             grande

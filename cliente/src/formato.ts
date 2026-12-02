@@ -53,3 +53,16 @@ export const NOMBRE_ESTADO: Record<EstadoEquipo, string> = {
   en_mantenimiento: 'En mantenimiento',
   de_baja: 'De baja',
 };
+
+// Lo que se dice del mantenimiento de un equipo: "últ. 10 ene · próx. 5 jul". Sin ninguna fecha,
+// "sin mantenimiento programado". Sin el año, como la etiqueta del equipo, salvo que las dos
+// fechas sean de años distintos: "últ. 2 dic · próx. 2 dic" parecería la misma fecha.
+export function textoMantenimiento(ultimo: string | null, proximo: string | null): string {
+  if (ultimo && proximo) {
+    const conAnio = ultimo.slice(0, 4) !== proximo.slice(0, 4);
+    return `últ. ${fechaCorta(ultimo, conAnio)} · próx. ${fechaCorta(proximo, conAnio)}`;
+  }
+  if (proximo) return `próx. ${fechaCorta(proximo, false)}`;
+  if (ultimo) return `últ. ${fechaCorta(ultimo, false)} · sin próximo`;
+  return 'sin mantenimiento programado';
+}

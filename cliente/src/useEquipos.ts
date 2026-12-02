@@ -33,10 +33,17 @@ export interface CuerpoEquipo {
   proximoMantenimiento: string | null;
 }
 
+// Un mantenimiento ya hecho: el día en que se hizo (AAAA-MM-DD) y qué se le hizo al equipo.
+export interface DatosMantenimiento {
+  fecha: string;
+  descripcion: string;
+}
+
 // Mismos límites que las columnas del servidor (servidor/src/equipos/modelo.ts). Aquí solo
 // sirven para no dejar escribir de más; quien decide de verdad es el servidor.
 export const LARGO_MAX_SERIE = 50;
 export const LARGO_MAX_MOTIVO = 500;
+export const LARGO_MAX_DESCRIPCION = 500;
 
 interface Inventario {
   equipos: Equipo[];
@@ -86,5 +93,9 @@ export function useEquipos() {
     eliminar: (id: number) => enviar(`/api/equipos/${id}`, 'DELETE'),
     darDeBaja: (id: number, motivo: string) =>
       enviar(`/api/equipos/${id}/baja`, 'POST', { motivo }),
+    enviarAMantenimiento: (id: number) =>
+      enviar(`/api/equipos/${id}/mantenimiento/envio`, 'POST', {}),
+    registrarMantenimiento: (id: number, datos: DatosMantenimiento) =>
+      enviar(`/api/equipos/${id}/mantenimiento`, 'POST', datos),
   };
 }
