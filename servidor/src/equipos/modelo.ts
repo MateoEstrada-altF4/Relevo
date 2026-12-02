@@ -8,4 +8,5 @@ export type EstadoEquipo = (typeof ESTADOS_EQUIPO)[number];
 export const LARGO_MAX_TIPO = 30;
 export const LARGO_MAX_SERIE = 50;
 export const LARGO_MAX_MOTIVO = 500;
+export const LARGO_MAX_DESCRIPCION = 500; // qué se le hizo al equipo en un mantenimiento
 export const MAX_FRECUENCIA_MESES = 1200; // 100 años: cualquier valor mayor es casi seguro un error

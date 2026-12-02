@@ -3,6 +3,7 @@ import { leer, MAX_ENTERO_BD } from '../validacion.ts';
 import type { Lectura } from '../validacion.ts';
 import {
   ESTADOS_EQUIPO,
+  LARGO_MAX_DESCRIPCION,
   LARGO_MAX_MOTIVO,
   LARGO_MAX_SERIE,
   LARGO_MAX_TIPO,
@@ -97,6 +98,35 @@ const esquemaMotivoBaja = z.object({
     .min(1, MENSAJE_MOTIVO)
     .max(LARGO_MAX_MOTIVO, MENSAJE_MOTIVO),
 });
+
+const MENSAJE_FECHA_MANTENIMIENTO = 'La fecha del mantenimiento debe ser AAAA-MM-DD';
+const MENSAJE_FECHA_FUTURA = 'La fecha del mantenimiento no puede ser futura';
+const MENSAJE_DESCRIPCION = `La descripción es obligatoria (máximo ${LARGO_MAX_DESCRIPCION} caracteres)`;
+
+const esquemaMantenimiento = z.object({
+  fecha: z.iso.date({ error: MENSAJE_FECHA_MANTENIMIENTO }),
+  descripcion: z
+    .string({ error: MENSAJE_DESCRIPCION })
+    .trim()
+    .min(1, MENSAJE_DESCRIPCION)
+    .max(LARGO_MAX_DESCRIPCION, MENSAJE_DESCRIPCION),
+});
+
+export type DatosMantenimiento = z.infer<typeof esquemaMantenimiento>;
+
+// Un mantenimiento que se registra ya se hizo, así que su fecha no puede ser futura. Se deja un día
+// de margen: el servidor cuenta el día en UTC y quien registra puede estar en una zona donde ya es
+// "mañana" (Guatemala va seis horas detrás: de noche, su hoy local es el mañana de UTC).
+// `ahora` se puede pasar para probarlo con una hora fija.
+export function validarMantenimiento(
+  cuerpo: unknown,
+  ahora: Date = new Date(),
+): Lectura<DatosMantenimiento> {
+  const lectura = leer(esquemaMantenimiento, cuerpo);
+  if ('error' in lectura) return lectura;
+  const limite = new Date(ahora.getTime() + 86_400_000).toISOString().slice(0, 10);
+  return lectura.datos.fecha > limite ? { error: MENSAJE_FECHA_FUTURA } : lectura;
+}
 
 // Filtros de la lista: ?tipo= es un texto (no se repite); ?estado= uno de los estados.
 const esquemaFiltros = z.object({

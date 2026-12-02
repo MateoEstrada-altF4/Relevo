@@ -371,6 +371,7 @@ Issue #7. Todas las rutas pasan por `autenticar` (401), `exigirPasswordVigente` 
 | `DELETE /api/equipos/:id` | Administrador | 204 · 404 · 409 (tiene historial) |
 | `POST /api/equipos/:id/baja` | Administrador | 200 · 400 (sin motivo) · 404 · 409 |
 | `POST /api/equipos/:id/mantenimiento/envio` | Encargado y administrador | 200 · 404 · 409 (prestado, de baja o ya en mantenimiento) |
+| `POST /api/equipos/:id/mantenimiento` | Encargado y administrador | 201 con `{ equipo, mantenimiento }` · 400 (fecha o descripción) · 404 · 409 (prestado o de baja) |
 
 ### Crear y editar
 Un equipo se identifica por su **tipo y su número** (la «laptop 12»). Al crear, si no se manda `numero`, el servidor asigna el mayor de ese tipo + 1. Los campos opcionales son `numeroSerie`, `frecuenciaMantenimientoMeses`, `ultimoMantenimiento` y `proximoMantenimiento`; al editar, mandar `null` los vacía.
