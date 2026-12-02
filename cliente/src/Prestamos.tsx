@@ -33,7 +33,7 @@ const ESPERA_BUSQUEDA_MS = 300;
 
 // Lista de préstamos (boceto 10/20): primero los abiertos, del que vence antes al que vence
 // después, y luego los devueltos (el orden lo da el servidor). El estado se calcula con la
-// fecha local de quien mira. Los filtros Activos / Vencidos / Devueltos llegan con el Issue #11.
+// fecha local de quien mira. Los filtros Activos / Vencidos / Devueltos, la búsqueda y las páginas los resuelve el servidor y viven en la dirección (?estado=…&q=…&pagina=…).
 export default function Prestamos() {
   const [params, setParams] = useSearchParams();
   const vista = vistaDesdeUrl(params);

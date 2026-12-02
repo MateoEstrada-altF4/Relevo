@@ -984,4 +984,81 @@ describe('/api/prestamos con la base de datos real', () => {
       }
     });
   });
+  describe('recorrido completo', () => {
+    test('prestar, ver en activos, devolver, ver en devueltos y volver a prestar el mismo equipo', async () => {
+      const marca = randomUUID().slice(0, 8);
+      const equipoId = await crearEquipo();
+      const lista = async (estado: string) =>
+        (
+          await pedir(
+            'GET',
+            `/api/prestamos?estado=${estado}&q=${marca}&hoy=${hoy()}`,
+            cookies.encargado,
+          )
+        ).cuerpo?.prestamos?.map((p) => p.id);
+
+      // 1. Se presta: el equipo sale como prestado y el préstamo aparece en activos.
+      const registro = await pedir(
+        'POST',
+        '/api/prestamos',
+        cookies.encargado,
+        cuerpoPrestamo(equipoId, { persona: `${PREFIJO_PERSONA} ${marca}` }),
+      );
+      assert.equal(registro.estado, 201, JSON.stringify(registro.cuerpo));
+      const id = registro.cuerpo?.prestamo?.id as number;
+      assert.equal(await estadoDe(equipoId), 'prestado');
+      assert.deepEqual(await lista('activos'), [id]);
+      assert.deepEqual(await lista('devueltos'), []);
+
+      // 2. Mientras esté prestado, otro préstamo del mismo equipo se rechaza.
+      const doble = await pedir(
+        'POST',
+        '/api/prestamos',
+        cookies.encargado,
+        cuerpoPrestamo(equipoId),
+      );
+      assert.equal(doble.estado, 409);
+
+      // 3. Se devuelve: pasa de activos a devueltos y el equipo queda disponible.
+      const devolucion = await pedir('POST', `/api/prestamos/${id}/devolucion`, cookies.encargado, {
+        fechaDevolucion: hoy(),
+        observaciones: 'Todo en orden',
+      });
+      assert.equal(devolucion.estado, 200, JSON.stringify(devolucion.cuerpo));
+      assert.deepEqual(await lista('activos'), []);
+      assert.deepEqual(await lista('vencidos'), []);
+      assert.deepEqual(await lista('devueltos'), [id]);
+      assert.equal(await estadoDe(equipoId), 'disponible');
+
+      // 4. Ya devuelto: no se puede devolver, corregir ni eliminar.
+      assert.equal(
+        (
+          await pedir('POST', `/api/prestamos/${id}/devolucion`, cookies.encargado, {
+            fechaDevolucion: hoy(),
+          })
+        ).estado,
+        409,
+      );
+      assert.equal(
+        (await pedir('PATCH', `/api/prestamos/${id}`, cookies.encargado, { nota: 'x' })).estado,
+        409,
+      );
+      assert.equal(
+        (await pedir('DELETE', `/api/prestamos/${id}`, cookies.encargado, { motivo: 'x' })).estado,
+        409,
+      );
+
+      // 5. El mismo equipo se presta otra vez: el historial conserva los dos préstamos.
+      const otro = await pedir(
+        'POST',
+        '/api/prestamos',
+        cookies.encargado,
+        cuerpoPrestamo(equipoId, { persona: `${PREFIJO_PERSONA} ${marca}` }),
+      );
+      assert.equal(otro.estado, 201, JSON.stringify(otro.cuerpo));
+      assert.deepEqual(await lista('activos'), [otro.cuerpo?.prestamo?.id]);
+      assert.deepEqual(await lista('devueltos'), [id]);
+      assert.equal((await lista('todos'))?.length, 2);
+    });
+  });
 });

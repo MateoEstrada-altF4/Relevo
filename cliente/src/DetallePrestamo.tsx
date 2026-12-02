@@ -24,8 +24,8 @@ function leerPrestamo(id: string, signal: AbortSignal) {
 
 // Detalle de un préstamo (boceto 11, sin historial ni avisos todavía). Justo después de
 // registrarlo llega con la marca "registrado" y muestra primero la confirmación (boceto 09).
-// Registrar la devolución llega con su Issue (#11). Eliminar (por error, con motivo) vuelve a la
-// lista con un aviso en la marca de navegación, igual que "registrado" en el sentido contrario.
+// Registrar la devolución y eliminar (por error, con motivo) vuelven a la lista con un aviso en la
+// marca de navegación, igual que "registrado" en el sentido contrario.
 //
 // La ruta /prestamos/:id reutiliza el mismo componente al pasar de un préstamo a otro, así que
 // una respuesta que llegue tarde (la corrección o el "Reintentar" del préstamo anterior)
