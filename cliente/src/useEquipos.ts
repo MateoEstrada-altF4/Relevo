@@ -68,7 +68,9 @@ export function useEquipos() {
   const equipos = carga.estado === 'listo' ? carga.datos.equipos : [];
   const tipos = carga.estado === 'listo' ? carga.datos.tipos : [];
 
-  // Envía un cambio y, si el servidor lo acepta, recarga la lista.
+  // Envía un cambio y, si el servidor lo acepta, recarga la lista. Si lo rechaza con 409 (otra
+  // persona cambió el equipo mientras la ventana estaba abierta), también recarga: así la pantalla
+  // deja de ofrecer una acción que ya no cabe, y no repite el mismo 409 al pulsarla otra vez.
   const enviar = useCallback(
     async (
       ruta: string,
@@ -76,7 +78,10 @@ export function useEquipos() {
       cuerpo?: unknown,
     ): Promise<string | null> => {
       const respuesta = await pedir(ruta, { metodo, cuerpo });
-      if (!respuesta.ok) return respuesta.error;
+      if (!respuesta.ok) {
+        if (respuesta.estado === 409) await cargar();
+        return respuesta.error;
+      }
       await cargar();
       return null;
     },

@@ -23,7 +23,9 @@ export default function AccionesMantenimiento({
 }) {
   const [abierto, setAbierto] = useState<'enviar' | 'registrar' | null>(null);
   const acciones = mantenimientoDe(equipo);
-  if (acciones.length === 0) return null;
+  // Con una ventana abierta no se corta el dibujo: si el equipo cambió mientras tanto (un 409
+  // recarga la lista y ya no cabe ninguna acción), la ventana sigue ahí mostrando el error.
+  if (acciones.length === 0 && abierto === null) return null;
   const nombre = nombreDe(equipo);
 
   async function conCierre(accion: () => Promise<string | null>): Promise<string | null> {
