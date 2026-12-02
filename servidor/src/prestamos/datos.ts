@@ -1,6 +1,12 @@
 import type { ConsultaBd } from '../bd.ts';
 import { codigoDe, VIOLACION_CHECK, VIOLACION_LLAVE_FORANEA, VIOLACION_UNICA } from '../errores.ts';
-import type { CorreccionPrestamo, DatosPrestamoNuevo } from './validacion.ts';
+import { TAMANO_PAGINA } from './modelo.ts';
+import type {
+  ConsultaPrestamos,
+  CorreccionPrestamo,
+  DatosDevolucion,
+  DatosPrestamoNuevo,
+} from './validacion.ts';
 
 export interface Prestamo {
   id: number;
@@ -10,6 +16,9 @@ export interface Prestamo {
   fechaSalida: string;
   fechaPrevista: string;
   fechaDevolucion: string | null;
+  // Cómo volvió el equipo y la cuenta que registró la devolución; null mientras esté abierto.
+  observacionesDevolucion: string | null;
+  devolucionRegistradaPor: string | null;
   nota: string | null;
   // Nombre de la cuenta que lo registró.
   registradoPor: string;
@@ -26,6 +35,8 @@ interface FilaPrestamo {
   fecha_salida: string;
   fecha_prevista: string;
   fecha_devolucion: string | null;
+  observaciones_devolucion: string | null;
+  devolucion_registrada_por: string | null;
   nota: string | null;
   registrado_por: string;
   creado_en: Date;
@@ -33,16 +44,22 @@ interface FilaPrestamo {
 
 // Los DATE se piden como texto (::text): convertidos a Date de JavaScript, la zona horaria
 // podría correr la fecha un día.
-const SELECT_PRESTAMO = `
-  select p.id, e.id as equipo_id, t.nombre as tipo, e.numero, pe.nombre as persona,
-         p.fecha_salida::text as fecha_salida, p.fecha_prevista::text as fecha_prevista,
-         p.fecha_devolucion::text as fecha_devolucion, p.nota,
-         u.nombre as registrado_por, p.creado_en
+// De dónde salen los préstamos (con su equipo, su persona y quienes registraron). La lista
+// filtrada y los conteos usan las mismas uniones.
+const DESDE_PRESTAMO = `
     from prestamo p
     join equipo e on e.id = p.equipo_id
     join tipo_equipo t on t.id = e.tipo_equipo_id
     join persona pe on pe.id = p.persona_id
-    join usuario u on u.id = p.registrado_por`;
+    join usuario u on u.id = p.registrado_por
+    left join usuario ud on ud.id = p.devolucion_registrada_por`;
+
+const SELECT_PRESTAMO = `
+  select p.id, e.id as equipo_id, t.nombre as tipo, e.numero, pe.nombre as persona,
+         p.fecha_salida::text as fecha_salida, p.fecha_prevista::text as fecha_prevista,
+         p.fecha_devolucion::text as fecha_devolucion,
+         p.observaciones_devolucion, ud.nombre as devolucion_registrada_por, p.nota,
+         u.nombre as registrado_por, p.creado_en${DESDE_PRESTAMO}`;
 
 function aPrestamo(fila: FilaPrestamo): Prestamo {
   return {
@@ -52,22 +69,123 @@ function aPrestamo(fila: FilaPrestamo): Prestamo {
     fechaSalida: fila.fecha_salida,
     fechaPrevista: fila.fecha_prevista,
     fechaDevolucion: fila.fecha_devolucion,
+    observacionesDevolucion: fila.observaciones_devolucion,
+    devolucionRegistradaPor: fila.devolucion_registrada_por,
     nota: fila.nota,
     registradoPor: fila.registrado_por,
     creadoEn: fila.creado_en,
   };
 }
 
-// Primero los abiertos, del que vence antes al que vence después; luego los devueltos, del más
-// reciente al más antiguo.
-export async function listarPrestamos(bd: ConsultaBd): Promise<Prestamo[]> {
+export interface PaginaPrestamos {
+  prestamos: Prestamo[];
+  // Cuántos préstamos cumplen el filtro y la búsqueda (todas las páginas), y la página que se
+  // devuelve de las `paginas` que hay (siempre al menos 1).
+  total: number;
+  pagina: number;
+  paginas: number;
+  // Cuántos hay de cada estado en TODO el historial, sin filtro ni búsqueda: rotulan los filtros.
+  conteos: { activos: number; vencidos: number; devueltos: number };
+}
+
+// "Sin acentos ni mayúsculas": las letras latinas con tilde pasan a su letra simple (la base no
+// trae la extensión unaccent, y así "perez" encuentra a "Pérez" y "joao" a "João"). Cada letra
+// simple lista sus variantes en minúscula; las mayúsculas se derivan, porque lower() de la base
+// no siempre las convierte. `translate` cambia carácter por carácter, así que las dos cadenas
+// salen de la misma tabla y tienen siempre el mismo largo.
+const VARIANTES: Record<string, string> = {
+  a: 'àáâãäåāăą',
+  c: 'çćĉčċ',
+  d: 'ďđ',
+  e: 'èéêëēĕėęě',
+  g: 'ĝğġģ',
+  i: 'ìíîïĩīĭįı',
+  l: 'ĺļľł',
+  n: 'ñńņň',
+  o: 'òóôõöøōŏő',
+  r: 'ŕŗř',
+  s: 'śŝşš',
+  t: 'ţťŧ',
+  u: 'ùúûüũūŭůűų',
+  y: 'ýÿŷ',
+  z: 'źżž',
+};
+const pares = Object.entries(VARIANTES).flatMap(([simple, variantes]) =>
+  [...variantes, ...variantes.toUpperCase()].map((con) => [con, simple] as const),
+);
+const CON_ACENTO = pares.map(([con]) => con).join('');
+const SIN_ACENTO = pares.map(([, simple]) => simple).join('');
+const plegar = (texto: string) => `translate(lower(${texto}), '${CON_ACENTO}', '${SIN_ACENTO}')`;
+
+// El texto donde se busca: el nombre del equipo tal como lo ve la persona ("Laptop 07", el tipo
+// con su número de dos cifras) y el de quien lo tiene. DEBE coincidir con `nombreDe` en
+// cliente/src/formato.ts: si ese formato cambia, la búsqueda dejaría de encontrar lo que se ve en
+// pantalla (hay una prueba que busca por el nombre visible y avisa si se separan).
+const TEXTO_BUSCABLE = `t.nombre || ' ' || case when e.numero < 10 then '0' || e.numero else e.numero::text end || ' ' || pe.nombre`;
+
+// Para que `%`, `_` y `\\` de lo que escribe la persona se busquen como texto y no como comodines.
+const escaparLike = (texto: string) => texto.replace(/[\\%_]/g, '\\$&');
+
+// El orden de siempre: primero los abiertos, del que vence antes al que vence después; luego los
+// devueltos, del más reciente al más antiguo. Se filtra por estado ("hoy" es la fecha de quien
+// mira) y por lo que se busca (equipo o persona), y se devuelve una página con los conteos. Los
+// valores van como parámetros; el `where` solo une fragmentos fijos.
+export async function listarPrestamos(
+  bd: ConsultaBd,
+  consulta: ConsultaPrestamos,
+): Promise<PaginaPrestamos> {
+  const condiciones: string[] = [];
+  const valores: unknown[] = [];
+  const parametro = (valor: unknown) => `$${valores.push(valor)}`;
+  if (consulta.estado === 'activos') {
+    condiciones.push(
+      `p.fecha_devolucion is null and p.fecha_prevista >= ${parametro(consulta.hoy)}::date`,
+    );
+  } else if (consulta.estado === 'vencidos') {
+    condiciones.push(
+      `p.fecha_devolucion is null and p.fecha_prevista < ${parametro(consulta.hoy)}::date`,
+    );
+  } else if (consulta.estado === 'devueltos') {
+    condiciones.push('p.fecha_devolucion is not null');
+  }
+  if (consulta.q !== '') {
+    const buscado = parametro(escaparLike(consulta.q));
+    condiciones.push(
+      `${plegar(TEXTO_BUSCABLE)}
+         like '%' || ${plegar(`${buscado}::text`)} || '%' escape '\\'`,
+    );
+  }
+  const donde = condiciones.length > 0 ? `where ${condiciones.join(' and ')}` : '';
+
+  const { rows: cuenta } = await bd.query<{ n: number }>(
+    `select count(*)::int as n${DESDE_PRESTAMO} ${donde}`,
+    valores,
+  );
+  const total = cuenta[0].n;
+  const paginas = Math.max(1, Math.ceil(total / TAMANO_PAGINA));
+  const pagina = Math.min(consulta.pagina, paginas);
+
   const { rows } = await bd.query<FilaPrestamo>(
-    `${SELECT_PRESTAMO}
+    `${SELECT_PRESTAMO} ${donde}
      order by (p.fecha_devolucion is not null),
               case when p.fecha_devolucion is null then p.fecha_prevista end,
-              p.fecha_devolucion desc, p.id desc`,
+              p.fecha_devolucion desc, p.id desc
+     limit ${TAMANO_PAGINA} offset ${(pagina - 1) * TAMANO_PAGINA}`,
+    valores,
   );
-  return rows.map(aPrestamo);
+
+  const { rows: conteos } = await bd.query<{
+    activos: number;
+    vencidos: number;
+    devueltos: number;
+  }>(
+    `select count(*) filter (where fecha_devolucion is null and fecha_prevista >= $1::date)::int as activos,
+            count(*) filter (where fecha_devolucion is null and fecha_prevista < $1::date)::int as vencidos,
+            count(*) filter (where fecha_devolucion is not null)::int as devueltos
+       from prestamo`,
+    [consulta.hoy],
+  );
+  return { prestamos: rows.map(aPrestamo), total, pagina, paginas, conteos: conteos[0] };
 }
 
 export async function buscarPrestamo(bd: ConsultaBd, id: number): Promise<Prestamo | null> {
@@ -262,7 +380,8 @@ export async function corregirPrestamo(
 export type ResultadoEliminacion = 'eliminado' | 'no-existe' | 'devuelto';
 
 // Elimina un préstamo ABIERTO que se registró por error, en una sola sentencia: borra el
-// préstamo, deja el equipo "disponible" y anota "eliminar_prestamo" en la auditoría con el
+// préstamo, deja el equipo "disponible" (solo si seguía "prestado", igual que al devolver: si
+// pasó a mantenimiento, ese estado no se pisa) y anota "eliminar_prestamo" en la auditoría con el
 // motivo y los datos mínimos. O pasa todo o no pasa nada. Si dos eliminaciones llegan a la vez,
 // la segunda espera el bloqueo de la fila, ya no la encuentra y responde "no-existe".
 // Los avisos del préstamo se borran solos (ON DELETE CASCADE).
@@ -283,7 +402,7 @@ export async function eliminarPrestamo(
        returning id, equipo_id, persona_id, fecha_salida, fecha_prevista, registrado_por),
      libre as (
        update equipo e set estado = 'disponible', actualizado_en = now()
-         from borrado b where e.id = b.equipo_id),
+         from borrado b where e.id = b.equipo_id and e.estado = 'prestado'),
      aud as (
        insert into auditoria (usuario_id, accion, registro_id, motivo, datos)
        select $2, 'eliminar_prestamo', b.id, $3,
@@ -317,4 +436,46 @@ export async function eliminarPrestamo(
     }
   }
   return 'eliminado';
+}
+
+export type ResultadoDevolucion =
+  { prestamo: Prestamo } | { problema: 'no-existe' | 'devuelto' | 'antes-de-salida' };
+
+// Cierra un préstamo ABIERTO en una sola sentencia: pone la fecha, quién la registró y las
+// observaciones, y deja el equipo "disponible" solo si seguía "prestado" (si mientras tanto pasó
+// a mantenimiento, ese estado no se pisa). Si dos devoluciones llegan a la vez, la segunda espera
+// el bloqueo de la fila, ya no la encuentra abierta y responde "devuelto". Que la fecha no sea
+// anterior a la salida lo impone la base (prestamo_devolucion_ck); si falla, la sentencia entera
+// se deshace.
+export async function devolverPrestamo(
+  bd: ConsultaBd,
+  id: number,
+  datos: DatosDevolucion,
+  usuarioId: number,
+): Promise<ResultadoDevolucion> {
+  let cerrado: boolean;
+  try {
+    const { rowCount } = await bd.query(
+      `with cierre as (
+         update prestamo
+            set fecha_devolucion = $2::date, devolucion_registrada_por = $3,
+                observaciones_devolucion = $4, actualizado_en = now()
+          where id = $1 and fecha_devolucion is null
+         returning equipo_id),
+       libre as (
+         update equipo e set estado = 'disponible', actualizado_en = now()
+           from cierre c where e.id = c.equipo_id and e.estado = 'prestado')
+       select equipo_id from cierre`,
+      [id, datos.fechaDevolucion, usuarioId, datos.observaciones],
+    );
+    cerrado = rowCount !== 0;
+  } catch (error) {
+    if (codigoDe(error) === VIOLACION_CHECK) return { problema: 'antes-de-salida' };
+    throw error;
+  }
+
+  const prestamo = await buscarPrestamo(bd, id);
+  if (!prestamo) return { problema: 'no-existe' };
+  if (!cerrado) return { problema: 'devuelto' };
+  return { prestamo };
 }

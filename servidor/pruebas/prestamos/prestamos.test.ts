@@ -23,6 +23,8 @@ interface PrestamoJson {
   fechaSalida: string;
   fechaPrevista: string;
   fechaDevolucion: string | null;
+  observacionesDevolucion: string | null;
+  devolucionRegistradaPor: string | null;
   nota: string | null;
   registradoPor: string;
   creadoEn: string;
@@ -32,6 +34,10 @@ interface Cuerpo {
   prestamo?: PrestamoJson;
   prestamos?: PrestamoJson[];
   personas?: string[];
+  total?: number;
+  pagina?: number;
+  paginas?: number;
+  conteos?: { activos: number; vencidos: number; devueltos: number };
   error?: string;
   codigo?: string;
   conflicto?: { prestamoId: number; persona: string; registradoPor: string; creadoEn: string };
@@ -355,7 +361,11 @@ describe('/api/prestamos con la base de datos real', () => {
       const equipoId = await crearEquipo();
       const datos = cuerpoPrestamo(equipoId);
       const creado = await pedir('POST', '/api/prestamos', cookies.encargado, datos);
-      const r = await pedir('GET', '/api/prestamos', cookies.encargado);
+      const r = await pedir(
+        'GET',
+        `/api/prestamos?q=${encodeURIComponent(datos.persona)}`,
+        cookies.encargado,
+      );
       assert.equal(r.estado, 200);
       const enLista = r.cuerpo?.prestamos?.find((p) => p.id === creado.cuerpo?.prestamo?.id);
       assert.ok(enLista);
@@ -559,6 +569,17 @@ describe('/api/prestamos con la base de datos real', () => {
       });
     });
 
+    test('si el equipo pasó a mantenimiento, el préstamo se elimina y el equipo no cambia', async () => {
+      const prestamo = await registrar();
+      await pool.query(`update equipo set estado = 'en_mantenimiento' where id = $1`, [
+        prestamo.equipo.id,
+      ]);
+      const r = await eliminar(prestamo.id, { motivo: 'Error' });
+      assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
+      assert.equal(await existe(prestamo.id), false);
+      assert.equal(await estadoDe(prestamo.equipo.id), 'en_mantenimiento');
+    });
+
     test('el administrador también puede; el usuario recibe 403 y nada cambia', async () => {
       const prestamo = await registrar();
       assert.equal((await eliminar(prestamo.id, { motivo: 'x' }, 'usuario')).estado, 403);
@@ -674,6 +695,400 @@ describe('/api/prestamos con la base de datos real', () => {
       );
       assert.equal(otra.estado, 201, JSON.stringify(otra.cuerpo));
       assert.equal(await estadoDe(prestamo.equipo.id), 'prestado');
+    });
+  });
+
+  describe('devolver', () => {
+    async function registrar(cambios: Record<string, unknown> = {}): Promise<PrestamoJson> {
+      const r = await pedir(
+        'POST',
+        '/api/prestamos',
+        cookies.encargado,
+        cuerpoPrestamo(await crearEquipo(), cambios),
+      );
+      assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
+      return r.cuerpo?.prestamo as PrestamoJson;
+    }
+
+    const devolver = (id: number | string, cuerpo: unknown, rol: Rol = 'encargado') =>
+      pedir('POST', `/api/prestamos/${id}/devolucion`, cookies[rol], cuerpo);
+
+    const abierto = async (id: number) =>
+      (await pedir('GET', `/api/prestamos/${id}`, cookies.encargado)).cuerpo?.prestamo
+        ?.fechaDevolucion === null;
+
+    test('cierra el préstamo, deja el equipo disponible y guarda quién y las observaciones', async () => {
+      const prestamo = await registrar();
+      const r = await devolver(prestamo.id, {
+        fechaDevolucion: hoy(),
+        observaciones: '  Volvió con el cable  ',
+      });
+      assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
+      assert.equal(r.cuerpo?.prestamo?.fechaDevolucion, hoy());
+      assert.equal(r.cuerpo?.prestamo?.observacionesDevolucion, 'Volvió con el cable');
+      assert.equal(r.cuerpo?.prestamo?.devolucionRegistradaPor, prestamo.registradoPor);
+      assert.equal(await estadoDe(prestamo.equipo.id), 'disponible');
+      const { rows } = await pool.query<{ n: number }>(
+        `select count(*)::int as n from prestamo p join usuario u on u.id = p.devolucion_registrada_por
+          where p.id = $1`,
+        [prestamo.id],
+      );
+      assert.equal(rows[0].n, 1);
+    });
+
+    test('las observaciones son opcionales: sin ellas o en blanco quedan en null', async () => {
+      const a = await registrar();
+      const b = await registrar();
+      assert.equal(
+        (await devolver(a.id, { fechaDevolucion: hoy() })).cuerpo?.prestamo
+          ?.observacionesDevolucion,
+        null,
+      );
+      const r = await devolver(b.id, { fechaDevolucion: hoy(), observaciones: '   ' });
+      assert.equal(r.cuerpo?.prestamo?.observacionesDevolucion, null);
+    });
+
+    test('sin sesión recibe 401, el usuario 403 y el administrador puede; sin cambios para los dos primeros', async () => {
+      const prestamo = await registrar();
+      assert.equal(
+        (
+          await pedir('POST', `/api/prestamos/${prestamo.id}/devolucion`, undefined, {
+            fechaDevolucion: hoy(),
+          })
+        ).estado,
+        401,
+      );
+      assert.equal(
+        (await devolver(prestamo.id, { fechaDevolucion: hoy() }, 'usuario')).estado,
+        403,
+      );
+      assert.equal(await abierto(prestamo.id), true);
+      assert.equal(
+        (await devolver(prestamo.id, { fechaDevolucion: hoy() }, 'administrador')).estado,
+        200,
+      );
+    });
+
+    test('fecha futura, anterior a la salida, inválida, ausente u observaciones largas: 400 y nada cambia', async () => {
+      const prestamo = await registrar();
+      const casos: unknown[] = [
+        { fechaDevolucion: sumarDias(hoy(), 2) },
+        { fechaDevolucion: sumarDias(hoy(), -1) },
+        { fechaDevolucion: '2026-02-30' },
+        { fechaDevolucion: 'ayer' },
+        {},
+        null,
+        { fechaDevolucion: hoy(), observaciones: 'x'.repeat(501) },
+      ];
+      for (const cuerpo of casos) {
+        const r = await devolver(prestamo.id, cuerpo);
+        assert.equal(r.estado, 400, JSON.stringify(cuerpo)?.slice(0, 50));
+        assert.ok(r.cuerpo?.error);
+      }
+      assert.equal(await abierto(prestamo.id), true);
+      assert.equal(await estadoDe(prestamo.equipo.id), 'prestado');
+    });
+
+    test('la fecha de mañana UTC (margen por la zona de quien registra) se acepta', async () => {
+      const prestamo = await registrar();
+      const r = await devolver(prestamo.id, { fechaDevolucion: sumarDias(hoy(), 1) });
+      assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
+    });
+
+    test('un préstamo ya devuelto da 409 y no cambia nada', async () => {
+      const prestamo = await registrar();
+      assert.equal(
+        (await devolver(prestamo.id, { fechaDevolucion: hoy(), observaciones: 'Primera' })).estado,
+        200,
+      );
+      const r = await devolver(prestamo.id, { fechaDevolucion: hoy(), observaciones: 'Segunda' });
+      assert.equal(r.estado, 409);
+      assert.equal(r.cuerpo?.error, 'El préstamo ya se devolvió');
+      const actual = await pedir('GET', `/api/prestamos/${prestamo.id}`, cookies.encargado);
+      assert.equal(actual.cuerpo?.prestamo?.observacionesDevolucion, 'Primera');
+    });
+
+    test('un préstamo inexistente o un id que no es número dan 404', async () => {
+      assert.equal((await devolver(999999999, { fechaDevolucion: hoy() })).estado, 404);
+      assert.equal((await devolver('abc', { fechaDevolucion: hoy() })).estado, 404);
+    });
+
+    test('dos devoluciones a la vez: una da 200 y la otra 409', async () => {
+      for (let ronda = 0; ronda < 5; ronda++) {
+        const prestamo = await registrar();
+        const resultados = await Promise.all([
+          devolver(prestamo.id, { fechaDevolucion: hoy() }),
+          devolver(prestamo.id, { fechaDevolucion: hoy() }),
+        ]);
+        assert.deepEqual(resultados.map((r) => r.estado).sort(), [200, 409]);
+        assert.equal(await estadoDe(prestamo.equipo.id), 'disponible');
+      }
+    });
+
+    test('si el equipo pasó a mantenimiento, el préstamo se cierra y el equipo no cambia', async () => {
+      const prestamo = await registrar();
+      await pool.query(`update equipo set estado = 'en_mantenimiento' where id = $1`, [
+        prestamo.equipo.id,
+      ]);
+      const r = await devolver(prestamo.id, { fechaDevolucion: hoy() });
+      assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
+      assert.equal(await estadoDe(prestamo.equipo.id), 'en_mantenimiento');
+    });
+
+    test('un préstamo abierto trae las columnas de devolución en null', async () => {
+      const prestamo = await registrar();
+      assert.equal(prestamo.observacionesDevolucion, null);
+      assert.equal(prestamo.devolucionRegistradaPor, null);
+    });
+  });
+  describe('lista por estado, búsqueda y páginas', () => {
+    async function prestar(persona: string, salida: number, prevista: number) {
+      const r = await pedir(
+        'POST',
+        '/api/prestamos',
+        cookies.encargado,
+        cuerpoPrestamo(await crearEquipo(), {
+          persona,
+          fechaSalida: sumarDias(hoy(), salida),
+          fechaPrevista: sumarDias(hoy(), prevista),
+        }),
+      );
+      assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
+      return r.cuerpo?.prestamo as PrestamoJson;
+    }
+
+    const token = () => randomUUID().slice(0, 8);
+    const lista = (parametros: Record<string, string>) =>
+      pedir('GET', `/api/prestamos?${new URLSearchParams(parametros)}`, cookies.encargado);
+    const idsDe = (r: { cuerpo: Cuerpo | null }) => r.cuerpo?.prestamos?.map((p) => p.id);
+
+    // Cuatro préstamos de una misma persona (el token los aísla de los demás): uno activo, uno que
+    // vence hoy, uno vencido ayer y uno devuelto.
+    async function cuatro() {
+      const marca = token();
+      const nombre = `${PREFIJO_PERSONA} ${marca}`;
+      const activo = await prestar(nombre, 0, 3);
+      const venceHoy = await prestar(nombre, -2, 0);
+      const vencido = await prestar(nombre, -3, -1);
+      const devuelto = await prestar(nombre, -3, 5);
+      const d = await pedir('POST', `/api/prestamos/${devuelto.id}/devolucion`, cookies.encargado, {
+        fechaDevolucion: hoy(),
+      });
+      assert.equal(d.estado, 200, JSON.stringify(d.cuerpo));
+      return { marca, activo, venceHoy, vencido, devuelto };
+    }
+
+    test('cada filtro devuelve solo lo suyo; vence hoy es activo y ayer es vencido', async () => {
+      const { marca, activo, venceHoy, vencido, devuelto } = await cuatro();
+      const con = (estado: string) => lista({ estado, q: marca, hoy: hoy() });
+      assert.deepEqual(idsDe(await con('activos')), [venceHoy.id, activo.id]);
+      assert.deepEqual(idsDe(await con('vencidos')), [vencido.id]);
+      assert.deepEqual(idsDe(await con('devueltos')), [devuelto.id]);
+      // Sin filtro, los abiertos por fecha prevista y luego los devueltos.
+      const todos = await con('todos');
+      assert.deepEqual(idsDe(todos), [vencido.id, venceHoy.id, activo.id, devuelto.id]);
+      assert.equal(todos.cuerpo?.total, 4);
+    });
+
+    test('sin estado ni hoy: todos, con el hoy UTC del servidor', async () => {
+      const { marca } = await cuatro();
+      const r = await lista({ q: marca });
+      assert.equal(r.estado, 200);
+      assert.equal(r.cuerpo?.total, 4);
+      assert.equal(r.cuerpo?.pagina, 1);
+      assert.equal(r.cuerpo?.paginas, 1);
+    });
+
+    test('el hoy del cliente manda: un día después, lo que vencía hoy ya está vencido', async () => {
+      const { marca, venceHoy, vencido } = await cuatro();
+      const manana = await lista({ estado: 'vencidos', q: marca, hoy: sumarDias(hoy(), 1) });
+      assert.deepEqual(idsDe(manana), [vencido.id, venceHoy.id]);
+      // Y un día antes, lo vencido ayer apenas vence hoy.
+      const ayer = await lista({ estado: 'vencidos', q: marca, hoy: sumarDias(hoy(), -1) });
+      assert.deepEqual(idsDe(ayer), []);
+    });
+
+    test('un hoy fuera de un día de margen, mal escrito o repetido da 400', async () => {
+      for (const hoyMalo of [sumarDias(hoy(), 2), sumarDias(hoy(), -2), '2026-02-30', 'hoy']) {
+        const r = await lista({ hoy: hoyMalo });
+        assert.equal(r.estado, 400, hoyMalo);
+        assert.ok(r.cuerpo?.error);
+      }
+      const repetido = await pedir('GET', '/api/prestamos?hoy=a&hoy=b', cookies.encargado);
+      assert.equal(repetido.estado, 400);
+    });
+
+    test('un estado desconocido o una página que no es un entero positivo dan 400', async () => {
+      const casos: Record<string, string>[] = [
+        { estado: 'cerrados' },
+        { pagina: '0' },
+        { pagina: '-1' },
+        { pagina: '1.5' },
+        { pagina: 'abc' },
+        { pagina: '99999999999999999999' },
+      ];
+      for (const parametros of casos) {
+        const r = await lista(parametros);
+        assert.equal(r.estado, 400, JSON.stringify(parametros));
+        assert.ok(r.cuerpo?.error);
+      }
+    });
+
+    test('páginas de 20: total, paginas, y una página fuera de rango devuelve la última', async () => {
+      const marca = token();
+      for (let i = 0; i < 21; i++) await prestar(`${PREFIJO_PERSONA} ${marca}`, 0, 7);
+      const primera = await lista({ q: marca });
+      assert.equal(primera.cuerpo?.prestamos?.length, 20);
+      assert.equal(primera.cuerpo?.total, 21);
+      assert.equal(primera.cuerpo?.paginas, 2);
+      const segunda = await lista({ q: marca, pagina: '2' });
+      assert.equal(segunda.cuerpo?.prestamos?.length, 1);
+      assert.equal(segunda.cuerpo?.pagina, 2);
+      const lejos = await lista({ q: marca, pagina: '999' });
+      assert.equal(lejos.cuerpo?.pagina, 2);
+      assert.deepEqual(idsDe(lejos), idsDe(segunda));
+      // Sin resultados: una sola página vacía.
+      const nada = await lista({ q: `nadie-${marca}` });
+      assert.deepEqual(
+        [
+          nada.cuerpo?.total,
+          nada.cuerpo?.pagina,
+          nada.cuerpo?.paginas,
+          nada.cuerpo?.prestamos?.length,
+        ],
+        [0, 1, 1, 0],
+      );
+    });
+
+    test('los conteos son de todo el historial: no cambian con la búsqueda ni con el filtro', async () => {
+      const antes = await lista({ q: 'sin-coincidencias-' + token(), estado: 'devueltos' });
+      assert.equal(antes.cuerpo?.total, 0);
+      await cuatro();
+      const despues = await lista({ q: 'sin-coincidencias-' + token(), estado: 'devueltos' });
+      const a = antes.cuerpo?.conteos;
+      const d = despues.cuerpo?.conteos;
+      assert.ok(a && d);
+      // Cuatro préstamos nuevos: dos activos (incluye el que vence hoy), uno vencido, uno devuelto.
+      assert.deepEqual(
+        [d.activos - a.activos, d.vencidos - a.vencidos, d.devueltos - a.devueltos],
+        [2, 1, 1],
+      );
+    });
+
+    test('la búsqueda ignora mayúsculas y acentos, y encuentra por equipo y por persona', async () => {
+      const marca = token();
+      const prestamo = await prestar(`${PREFIJO_PERSONA} Pérez ${marca}`, 0, 7);
+      for (const q of [`perez ${marca}`, `PÉREZ ${marca.toUpperCase()}`, `pérez ${marca}`]) {
+        assert.deepEqual(idsDe(await lista({ q })), [prestamo.id], q);
+      }
+      const porEquipo = await lista({ q: `LAPTOP ${prestamo.equipo.numero}` });
+      assert.deepEqual(idsDe(porEquipo), [prestamo.id]);
+    });
+
+    test('se encuentra por el nombre visible del equipo, con su número de dos cifras', async () => {
+      const marca = token();
+      const prestamo = await prestar(`${PREFIJO_PERSONA} ${marca}`, 0, 7);
+      // Igual que `nombreDe` en el cliente: tipo con mayúscula inicial + número de dos cifras.
+      const tipo = prestamo.equipo.tipo;
+      const visible = `${tipo[0].toUpperCase()}${tipo.slice(1)} ${String(prestamo.equipo.numero).padStart(2, '0')}`;
+      assert.deepEqual(idsDe(await lista({ q: `${visible} ${PREFIJO_PERSONA} ${marca}` })), [
+        prestamo.id,
+      ]);
+    });
+
+    test('la búsqueda ignora cualquier tilde, no solo las del español', async () => {
+      const marca = token();
+      const prestamo = await prestar(`${PREFIJO_PERSONA} João Çelik Åsa Žofia ${marca}`, 0, 7);
+      for (const q of [`joao celik asa zofia ${marca}`, `JOÃO ÇELIK ÅSA ŽOFIA ${marca}`]) {
+        assert.deepEqual(idsDe(await lista({ q })), [prestamo.id], q);
+      }
+    });
+
+    test('% _ y \\ en la búsqueda se toman como texto, no como comodines', async () => {
+      const marca = token();
+      await prestar(`${PREFIJO_PERSONA} ${marca}`, 0, 7);
+      for (const q of [`%${marca}`, `_${marca.slice(1)}`, `\\${marca}`, '%']) {
+        const r = await lista({ q });
+        assert.equal(r.estado, 200, q);
+        assert.equal(r.cuerpo?.total, 0, q);
+      }
+    });
+  });
+  describe('recorrido completo', () => {
+    test('prestar, ver en activos, devolver, ver en devueltos y volver a prestar el mismo equipo', async () => {
+      const marca = randomUUID().slice(0, 8);
+      const equipoId = await crearEquipo();
+      const lista = async (estado: string) =>
+        (
+          await pedir(
+            'GET',
+            `/api/prestamos?estado=${estado}&q=${marca}&hoy=${hoy()}`,
+            cookies.encargado,
+          )
+        ).cuerpo?.prestamos?.map((p) => p.id);
+
+      // 1. Se presta: el equipo sale como prestado y el préstamo aparece en activos.
+      const registro = await pedir(
+        'POST',
+        '/api/prestamos',
+        cookies.encargado,
+        cuerpoPrestamo(equipoId, { persona: `${PREFIJO_PERSONA} ${marca}` }),
+      );
+      assert.equal(registro.estado, 201, JSON.stringify(registro.cuerpo));
+      const id = registro.cuerpo?.prestamo?.id as number;
+      assert.equal(await estadoDe(equipoId), 'prestado');
+      assert.deepEqual(await lista('activos'), [id]);
+      assert.deepEqual(await lista('devueltos'), []);
+
+      // 2. Mientras esté prestado, otro préstamo del mismo equipo se rechaza.
+      const doble = await pedir(
+        'POST',
+        '/api/prestamos',
+        cookies.encargado,
+        cuerpoPrestamo(equipoId),
+      );
+      assert.equal(doble.estado, 409);
+
+      // 3. Se devuelve: pasa de activos a devueltos y el equipo queda disponible.
+      const devolucion = await pedir('POST', `/api/prestamos/${id}/devolucion`, cookies.encargado, {
+        fechaDevolucion: hoy(),
+        observaciones: 'Todo en orden',
+      });
+      assert.equal(devolucion.estado, 200, JSON.stringify(devolucion.cuerpo));
+      assert.deepEqual(await lista('activos'), []);
+      assert.deepEqual(await lista('vencidos'), []);
+      assert.deepEqual(await lista('devueltos'), [id]);
+      assert.equal(await estadoDe(equipoId), 'disponible');
+
+      // 4. Ya devuelto: no se puede devolver, corregir ni eliminar.
+      assert.equal(
+        (
+          await pedir('POST', `/api/prestamos/${id}/devolucion`, cookies.encargado, {
+            fechaDevolucion: hoy(),
+          })
+        ).estado,
+        409,
+      );
+      assert.equal(
+        (await pedir('PATCH', `/api/prestamos/${id}`, cookies.encargado, { nota: 'x' })).estado,
+        409,
+      );
+      assert.equal(
+        (await pedir('DELETE', `/api/prestamos/${id}`, cookies.encargado, { motivo: 'x' })).estado,
+        409,
+      );
+
+      // 5. El mismo equipo se presta otra vez: el historial conserva los dos préstamos.
+      const otro = await pedir(
+        'POST',
+        '/api/prestamos',
+        cookies.encargado,
+        cuerpoPrestamo(equipoId, { persona: `${PREFIJO_PERSONA} ${marca}` }),
+      );
+      assert.equal(otro.estado, 201, JSON.stringify(otro.cuerpo));
+      assert.deepEqual(await lista('activos'), [otro.cuerpo?.prestamo?.id]);
+      assert.deepEqual(await lista('devueltos'), [id]);
+      assert.equal((await lista('todos'))?.length, 2);
     });
   });
 });

@@ -1,7 +1,13 @@
 import { z } from 'zod';
 import { leer, MAX_ENTERO_BD } from '../validacion.ts';
 import type { Lectura } from '../validacion.ts';
-import { DIAS_ATRAS_SALIDA, LARGO_MAX_NOMBRE, LARGO_MAX_NOTA, sumarDias } from './modelo.ts';
+import {
+  DIAS_ATRAS_SALIDA,
+  ESTADOS_LISTA,
+  LARGO_MAX_NOMBRE,
+  LARGO_MAX_NOTA,
+  sumarDias,
+} from './modelo.ts';
 
 // Validación de lo que llega en una petición de préstamos, con zod, igual que la de equipos.
 // Se revisa ANTES de consultar la base; los tipos salen de los propios esquemas.
@@ -92,7 +98,68 @@ const esquemaEliminacion = z.object(
   { error: MENSAJE_MOTIVO_OBLIGATORIO },
 );
 
+// Devolver un préstamo: la fecha (hasta mañana UTC, por la zona de quien registra; que no sea
+// anterior a la salida lo impone la base) y unas observaciones opcionales ("cómo volvió").
+const MENSAJE_FECHA_DEVOLUCION = 'Elige la fecha de devolución';
+const MENSAJE_FUTURA = 'La devolución no puede ser de una fecha futura';
+const MENSAJE_OBSERVACIONES = `Las observaciones no pueden pasar de ${LARGO_MAX_NOTA} caracteres`;
+
+function esquemaDevolucion(hoyUtc: string) {
+  const hasta = sumarDias(hoyUtc, 1);
+  return z.object(
+    {
+      fechaDevolucion: fecha.refine((dia) => dia <= hasta, MENSAJE_FUTURA),
+      observaciones: textoOpcional(MENSAJE_OBSERVACIONES)
+        .optional()
+        .transform((texto) => texto ?? null),
+    },
+    { error: MENSAJE_FECHA_DEVOLUCION },
+  );
+}
+
+// Lo que llega en la dirección de GET /api/prestamos. Todo es opcional; "hoy" es la fecha de quien
+// mira (de ella depende qué está vencido) y se acepta con un día de margen sobre el hoy UTC del
+// servidor, como las demás fechas. La página es un entero positivo; si pasa del final, la ruta
+// devuelve la última.
+const MENSAJE_ESTADO = `El estado debe ser ${ESTADOS_LISTA.join(', ')}`;
+const MENSAJE_PAGINA = 'La página debe ser un número entero desde 1';
+const MENSAJE_BUSQUEDA = `La búsqueda no puede pasar de ${LARGO_MAX_NOTA} caracteres`;
+const MENSAJE_HOY = 'La fecha de hoy debe ser AAAA-MM-DD y cercana a la del servidor';
+
+function esquemaConsulta(hoyUtc: string) {
+  const desde = sumarDias(hoyUtc, -1);
+  const hasta = sumarDias(hoyUtc, 1);
+  return z.object(
+    {
+      estado: z
+        .enum(ESTADOS_LISTA, { error: MENSAJE_ESTADO })
+        .optional()
+        .transform((estado) => estado ?? 'todos'),
+      q: z
+        .string({ error: MENSAJE_BUSQUEDA })
+        .trim()
+        .max(LARGO_MAX_NOTA, MENSAJE_BUSQUEDA)
+        .optional()
+        .transform((texto) => texto ?? ''),
+      // Hasta 9 cifras: cabe en un entero y deja pasar "999" sin aceptar números absurdos.
+      pagina: z
+        .string({ error: MENSAJE_PAGINA })
+        .regex(/^[1-9]\d{0,8}$/, MENSAJE_PAGINA)
+        .optional()
+        .transform((texto) => (texto === undefined ? 1 : Number(texto))),
+      hoy: z
+        .string({ error: MENSAJE_HOY })
+        .pipe(fecha.refine((dia) => dia >= desde && dia <= hasta, MENSAJE_HOY))
+        .optional()
+        .transform((dia) => dia ?? hoyUtc),
+    },
+    { error: MENSAJE_PAGINA },
+  );
+}
+
 export type DatosPrestamoNuevo = z.infer<ReturnType<typeof esquemaPrestamoNuevo>>;
+export type DatosDevolucion = z.infer<ReturnType<typeof esquemaDevolucion>>;
+export type ConsultaPrestamos = z.infer<ReturnType<typeof esquemaConsulta>>;
 export type CorreccionPrestamo = z.infer<typeof esquemaCorreccion>;
 
 // `hoyUtc` es la fecha de hoy en UTC ("AAAA-MM-DD"); la ruta la calcula y las pruebas la fijan.
@@ -106,4 +173,12 @@ export function validarCorreccion(cuerpo: unknown): Lectura<CorreccionPrestamo> 
 
 export function validarEliminacion(cuerpo: unknown): Lectura<{ motivo: string }> {
   return leer(esquemaEliminacion, cuerpo);
+}
+
+export function validarDevolucion(cuerpo: unknown, hoyUtc: string): Lectura<DatosDevolucion> {
+  return leer(esquemaDevolucion(hoyUtc), cuerpo);
+}
+
+export function validarConsulta(query: unknown, hoyUtc: string): Lectura<ConsultaPrestamos> {
+  return leer(esquemaConsulta(hoyUtc), query);
 }

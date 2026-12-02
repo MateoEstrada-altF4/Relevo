@@ -417,11 +417,12 @@ Issue #8. Todas las rutas pasan por `autenticar` (401 con `codigo: 'SIN_SESION'`
 
 | Ruta | Respuesta |
 |------|-----------|
-| `GET /api/prestamos` | 200 con la lista: abiertos primero (del que vence antes al que vence después), luego devueltos |
+| `GET /api/prestamos` | 200 con una página de la lista: abiertos primero (del que vence antes al que vence después), luego devueltos; admite `estado`, `q`, `pagina` y `hoy` (ver «Devolver y consultar por estado») · 400 |
 | `GET /api/prestamos/:id` | 200 · 404 (también si el id no es un número) |
 | `POST /api/prestamos` | 201 · 400 · 409 |
 | `PATCH /api/prestamos/:id` | 200 · 400 · 404 · 409 (ya devuelto) |
 | `DELETE /api/prestamos/:id` | 200 · 400 (sin motivo) · 404 · 409 (ya devuelto) |
+| `POST /api/prestamos/:id/devolucion` | 200 · 400 (fecha futura, anterior a la salida o inválida) · 404 · 409 (ya devuelto) |
 | `GET /api/personas` | 200 con los nombres que ya recibieron equipo, para sugerirlos |
 
 ### Registrar
@@ -469,12 +470,12 @@ El usuario sigue viendo el estado del servidor en `/`, y cualquier otra direcci�
 ### Las pantallas
 Siguen los bocetos 07, 09, 10, 11 y 20.
 
-- **Lista:** equipo, con quién está, salida, vencimiento y estado («Quedan 3 días», «Vence hoy», «2 días tarde», «Devuelto»), calculado con la fecha **local** de quien mira. Buscador por equipo o persona sin importar mayúsculas ni acentos.
+- **Lista:** equipo, con quién está, salida, vencimiento y estado («Quedan 3 días», «Vence hoy», «2 días tarde», «Devuelto»), calculado con la fecha **local** de quien mira. Filtros por estado con su conteo, buscador por equipo o persona sin importar mayúsculas ni acentos, y páginas de 20 (ver «Devolver y consultar por estado»).
 - **Registrar:** los equipos disponibles como fichas, «Recibe» con sugerencias de los nombres existentes, fechas con su ventana permitida y una vista previa del comprobante (`PR-····` hasta guardar). El botón se desactiva mientras se envía, así que un doble clic no registra dos veces. Si alguien se adelantó con el equipo, sale la ventana «acaba de salir» (ver abajo) y se recargan los disponibles.
 - **Confirmación:** justo después de registrar, el detalle muestra primero «Préstamo registrado» con el comprobante. «Ver préstamo» la quita; al recargar también se ve el detalle normal.
-- **Detalle:** número grande del equipo, responsable, fechas, nota y quién lo registró. «Corregir fecha o nota» abre una ventana con la fecha prevista, la nota y el motivo. «Eliminar por error» abre la ventana de eliminar (solo si el préstamo está abierto). «Registrar devolución» llega con el Issue #11.
+- **Detalle:** número grande del equipo, responsable, fechas, nota y quién lo registró. «Corregir fecha o nota» abre una ventana con la fecha prevista, la nota y el motivo. «Eliminar por error» abre la ventana de eliminar (solo si el préstamo está abierto). «Registrar devolución» abre su ventana (solo si el préstamo está abierto); en un préstamo devuelto, el detalle muestra la devolución real, las observaciones y quién la registró.
 
-Capturas: `docs/capturas/17-prestamos.jpg`, `18-registrar-prestamo.jpg`, `19-prestamo-registrado.jpg`, `20-detalle-prestamo.jpg`, `21-alguien-se-adelanto.jpg` y `22-eliminar-prestamo.jpg`.
+Capturas: `docs/capturas/17-prestamos.jpg`, `18-registrar-prestamo.jpg`, `19-prestamo-registrado.jpg`, `20-detalle-prestamo.jpg`, `21-alguien-se-adelanto.jpg`, `22-eliminar-prestamo.jpg` y `23-devolver-prestamo.jpg`.
 
 ### Un equipo, un préstamo abierto (Issue #9)
 Es la regla que nunca se recorta: si un equipo pudiera tener dos préstamos abiertos, tendría dos responsables y Relevo dejaría de saber quién lo tiene.
@@ -485,10 +486,26 @@ Es la regla que nunca se recorta: si un equipo pudiera tener dos préstamos abie
 - **La ventana «Laptop 09 acaba de salir»** (boceto 08): quién lo registró y hace cuánto (`haceCuanto()`: «hace unos segundos», «hace 3 minutos» o el día y la hora locales), para quién, y tu intento tachado. Se abre **después** de recargar la lista, así que «La lista de equipos disponibles ya está actualizada» es verdad. «Ver préstamo actual» abre el préstamo que ganó; «Elegir otro equipo», la X, Escape o un clic fuera la cierran y dejan escritos el nombre, las fechas y la nota.
 - Debajo de la vista previa, el aviso «El equipo se reserva cuando confirmas»: elegir un equipo no lo aparta, solo confirmar.
 
+### Devolver y consultar por estado (Issue #11)
+Cierra el ciclo: un préstamo se abre, se devuelve y queda en el historial.
+
+- **Devolver:** `POST /api/prestamos/:id/devolucion` con `{ fechaDevolucion, observaciones? }`. La fecha no puede ser futura (se acepta un día de margen sobre el «hoy» UTC del servidor, por la zona de quien registra) ni anterior a la salida (lo impone la base con `prestamo_devolucion_ck`). Las observaciones («cómo volvió el equipo») son opcionales, de hasta 500 caracteres.
+- **Todo o nada, en una sola sentencia:** un `WITH` pone la fecha, quién la registró (`devolucion_registrada_por`) y las observaciones, y deja el equipo `disponible` **solo si seguía `prestado`**: si mientras tanto pasó a mantenimiento, ese estado no se pisa. Dos devoluciones a la vez: una gana (200) y la otra espera el bloqueo de la fila, ya no la encuentra abierta y responde 409. No se escribe auditoría: el plan solo la pide para bajas y eliminaciones, y la fecha y la cuenta ya quedan en el propio préstamo.
+- **Estados** (los de `Relevo-db/especificaciones.md`): **vencido** = sin devolución y fecha prevista *anterior* a hoy; **activo** = sin devolución y fecha prevista hoy o después (incluye al que vence hoy, que sigue mostrando «Vence hoy»); **devuelto** = con fecha de devolución.
+- **La lista:** `GET /api/prestamos?estado=todos|activos|vencidos|devueltos&q=…&pagina=1&hoy=AAAA-MM-DD`. Responde `{ prestamos, total, pagina, paginas, conteos: { activos, vencidos, devueltos } }`, con 20 por página. Los conteos son de todo el historial (sin filtro ni búsqueda) y rotulan los filtros. Una página que pasa del final devuelve la última; `pagina=0`, `pagina=abc` o un estado desconocido dan 400.
+- **«Hoy» lo manda el cliente.** Qué está vencido depende del día, y el servidor (UTC) puede estar en otro día que quien mira. El cliente manda su fecha local en `hoy`; el servidor solo la acepta dentro de un día de margen (si no, 400). Sin `hoy`, usa el suyo.
+- **La búsqueda es del servidor** (con páginas, filtrar en el navegador solo vería una). Busca en «tipo número» y en el nombre de la persona sin distinguir mayúsculas ni acentos: la base no trae la extensión `unaccent`, así que se pliega con `translate(lower(…))` en SQL. Los `%`, `_` y `\` que escriba la persona se buscan como texto, no como comodines.
+- **En la pantalla:** «Registrar devolución» abre la ventana con la fecha de hoy (entre la salida y hoy) y las observaciones. Si sale bien, se vuelve a la lista con el aviso «Préstamo PR-… devuelto.» (no dice que el equipo quedó disponible: si pasó a mantenimiento, no lo estaría). Si el servidor lo rechaza, el reparto es el de eliminar: un 404 vuelve a la lista, un 409 cierra la ventana, recarga el detalle y deja el aviso en la página, y cualquier otro error se queda en la ventana para reintentar. La lista guarda el filtro, la búsqueda y la página en la dirección (`?estado=vencidos&q=ana&pagina=2`), así que recargar o volver atrás conserva la vista; el buscador espera una pausa corta antes de pedir. Al abrir un préstamo se guarda esa vista en el estado de navegación: «Volver» y las salidas del detalle (devolver o eliminar) regresan a ella, no a «Todos, página 1». Mientras llega una vista nueva, la tabla se atenúa y la paginación se desactiva, y pedir dos veces lo mismo (un doble clic) no escribe dos entradas en el historial.
+![Ventana para registrar la devolución de un préstamo](capturas/23-devolver-prestamo.jpg)
+
+- **Un solo mecanismo para los avisos:** `useMarcaDeNavegacion` lee la marca que una pantalla deja en `location.state` (`registrado`, `eliminado`, `devuelto`), la copia a un estado propio y la borra del historial para que no vuelva a salir al recargar.
+
 ### Pruebas
 `servidor/pruebas/prestamos/validacion.test.ts` (13 pruebas): el nombre normalizado, la ventana de la salida con su margen, el orden de las fechas, fechas que no existen, el equipo, los largos máximos y la corrección (sin nada que corregir, vaciar la nota, sin límite hacia atrás). El id de la URL se prueba una sola vez para todas las rutas, en `servidor/pruebas/validacion.test.ts`.
 
 `servidor/pruebas/prestamos/prestamos.test.ts` (30 pruebas, con la base real): permisos de cada rol, registrar (persona nueva y reutilizada con otras mayúsculas, equipo prestado, en mantenimiento, de baja o inexistente sin dejar rastro, la regla de la última devolución, dos registros a la vez con el mismo nombre nuevo, y **cinco registros a la vez del mismo equipo**: uno 201, cuatro 409 que señalan al ganador, un solo préstamo abierto y ninguna persona de más), consultar (lista, detalle, 404) y corregir (una sola fila de auditoría con antes y después, sin rastro si la fecha no cambia o solo cambia la nota, 400 con fechas al revés, 409 si ya se devolvió, y **varias correcciones a la vez** con la auditoría encadenada) y eliminar (equipo liberado y una sola fila de auditoría con los datos mínimos, 400 sin motivo o con solo espacios o de más de 500, 409 si ya se devolvió, 404, la persona sin uso se borra y con otro préstamo o con cuenta se conserva, **tres eliminaciones a la vez** y **eliminar mientras se registra con la misma persona**, y que el equipo se pueda volver a prestar).
+
+**Issue #11** (`prestamos.test.ts` pasa a 50 pruebas): *devolver* (cierra el préstamo y libera el equipo; observaciones opcionales; 401/403; 400 con fecha futura, anterior a la salida, inválida o ausente; el margen de un día; 409 si ya se devolvió; 404; **dos devoluciones a la vez**; el equipo en mantenimiento no se pisa), *lista* (cada filtro, «vence hoy» frente a «ayer», el «hoy» del cliente con su margen, 400 por parámetros mal escritos, páginas de 20 y página fuera de rango, conteos, búsqueda sin acentos y por equipo, comodines como texto) y el *recorrido completo*: prestar → activos → devolver → devueltos → volver a prestar el mismo equipo. En el cliente (`cliente/pruebas/prestamos.test.ts`): leer y escribir la vista en la dirección (valores mal escritos vuelven al valor por defecto, lo que está por defecto no se escribe, la petición siempre lleva `hoy`) y `leerMarca`.
 
 `servidor/pruebas/prestamos/datos.test.ts` (2 pruebas, con una base falsa): si el paso que borra la persona sin uso falla, el préstamo ya borrado se da por eliminado y el fallo queda en el log; si es la llave foránea (otro registro acaba de usar a la persona), se ignora sin avisar.
 

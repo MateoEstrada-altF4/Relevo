@@ -5,6 +5,7 @@ import { conId, idDe } from '../conId.ts';
 import {
   buscarPrestamo,
   corregirPrestamo,
+  devolverPrestamo,
   eliminarPrestamo,
   listarPersonas,
   listarPrestamos,
@@ -13,7 +14,9 @@ import {
 import { fechaLegible } from './modelo.ts';
 import {
   MENSAJE_ORDEN_FECHAS,
+  validarConsulta,
   validarCorreccion,
+  validarDevolucion,
   validarEliminacion,
   validarPrestamoNuevo,
 } from './validacion.ts';
@@ -39,8 +42,14 @@ export function crearRutasPrestamos({ bd }: { bd: ConsultaBd }): Router {
   const router = Router();
   router.use(exigirAcceso(bd));
 
-  router.get('/', async (_req, res) => {
-    res.json({ prestamos: await listarPrestamos(bd) });
+  // La lista, filtrada por estado, con búsqueda y por páginas (ver listarPrestamos).
+  router.get('/', async (req, res) => {
+    const lectura = validarConsulta(req.query, hoyUtc());
+    if ('error' in lectura) {
+      res.status(400).json({ error: lectura.error });
+      return;
+    }
+    res.json(await listarPrestamos(bd, lectura.datos));
   });
 
   router.get('/:id', conIdPrestamo, async (_req, res) => {
@@ -94,6 +103,25 @@ export function crearRutasPrestamos({ bd }: { bd: ConsultaBd }): Router {
       res.status(409).json({ error: 'El préstamo ya se devolvió y no se puede corregir' });
     } else {
       res.status(400).json({ error: MENSAJE_ORDEN_FECHAS });
+    }
+  });
+
+  // Devolver: cierra un préstamo abierto y deja el equipo disponible (ver devolverPrestamo).
+  router.post('/:id/devolucion', conIdPrestamo, async (req, res) => {
+    const lectura = validarDevolucion(req.body, hoyUtc());
+    if ('error' in lectura) {
+      res.status(400).json({ error: lectura.error });
+      return;
+    }
+    const resultado = await devolverPrestamo(bd, idDe(res), lectura.datos, usuarioActual(res).id);
+    if ('prestamo' in resultado) {
+      res.json({ prestamo: resultado.prestamo });
+    } else if (resultado.problema === 'no-existe') {
+      res.status(404).json(NO_EXISTE);
+    } else if (resultado.problema === 'devuelto') {
+      res.status(409).json({ error: 'El préstamo ya se devolvió' });
+    } else {
+      res.status(400).json({ error: 'La devolución no puede ser anterior a la salida' });
     }
   });
 

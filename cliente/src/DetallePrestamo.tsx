@@ -1,18 +1,29 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { pedir } from './api.ts';
 import Comprobante from './components/Comprobante.tsx';
 import { Alerta, Boton, ErrorConReintento, Titulo } from './components/Controles.tsx';
 import DialogoCorregir from './components/DialogoCorregir.tsx';
+import DialogoDevolver from './components/DialogoDevolver.tsx';
 import DialogoEliminarPrestamo from './components/DialogoEliminarPrestamo.tsx';
 import EnlaceVolver from './components/EnlaceVolver.tsx';
 import { Icono } from './components/Iconos.tsx';
 import PildoraPrestamo from './components/PildoraPrestamo.tsx';
 import { dosCifras, fechaCorta, mayusculaInicial, nombreDe } from './formato.ts';
-import { comprobante, estadoDe, hoyLocal, textoEstado, urlPrestamo } from './prestamos.ts';
-import type { CorreccionPrestamo, Prestamo } from './prestamos.ts';
+import {
+  busquedaDeLista,
+  comprobante,
+  estadoDe,
+  hoyLocal,
+  textoEstado,
+  urlPrestamo,
+} from './prestamos.ts';
+import type { CorreccionPrestamo, DevolucionPrestamo, Prestamo } from './prestamos.ts';
 import { useCarga } from './useCarga.ts';
+import { useMarcaDeNavegacion } from './useMarcaDeNavegacion.ts';
+
+const esVerdadero = (valor: unknown): valor is true => valor === true;
 
 function leerPrestamo(id: string, signal: AbortSignal) {
   return pedir<{ prestamo: Prestamo }>(urlPrestamo(id), { signal });
@@ -20,8 +31,8 @@ function leerPrestamo(id: string, signal: AbortSignal) {
 
 // Detalle de un préstamo (boceto 11, sin historial ni avisos todavía). Justo después de
 // registrarlo llega con la marca "registrado" y muestra primero la confirmación (boceto 09).
-// Registrar la devolución llega con su Issue (#11). Eliminar (por error, con motivo) vuelve a la
-// lista con un aviso en la marca de navegación, igual que "registrado" en el sentido contrario.
+// Registrar la devolución y eliminar (por error, con motivo) vuelven a la lista con un aviso en la
+// marca de navegación, igual que "registrado" en el sentido contrario.
 //
 // La ruta /prestamos/:id reutiliza el mismo componente al pasar de un préstamo a otro, así que
 // una respuesta que llegue tarde (la corrección o el "Reintentar" del préstamo anterior)
@@ -33,20 +44,17 @@ export default function DetallePrestamo() {
 }
 
 function Detalle({ id }: { id: string }) {
-  const ubicacion = useLocation();
   const navegar = useNavigate();
-  const conMarca = (ubicacion.state as { registrado?: boolean } | null)?.registrado === true;
-  // La marca se copia a un estado propio y se borra enseguida del historial: el navegador
-  // guarda el "state" de cada entrada y lo devuelve al recargar o al volver atrás, y entonces
-  // la confirmación saldría otra vez. Así solo se ve justo después de registrar.
-  const [recienRegistrado, setRecienRegistrado] = useState(conMarca);
-  useEffect(() => {
-    if (conMarca) void navegar(ubicacion.pathname, { replace: true, state: null });
-  }, [conMarca, navegar, ubicacion.pathname]);
+  // A la lista se vuelve con la vista desde la que se abrió este préstamo (si vino de ella).
+  const aLista = `/prestamos${busquedaDeLista(useLocation().state)}`;
+  // Justo después de registrar llega la marca "registrado": se ve la confirmación una sola vez.
+  const [registrado, descartarRegistrado] = useMarcaDeNavegacion('registrado', esVerdadero);
+  const recienRegistrado = registrado === true;
   const leer = useCallback((signal: AbortSignal) => leerPrestamo(id, signal), [id]);
   const { carga, recargar, poner } = useCarga(leer);
   const [corrigiendo, setCorrigiendo] = useState(false);
   const [eliminando, setEliminando] = useState(false);
+  const [devolviendo, setDevolviendo] = useState(false);
   // Lo que pasó al intentar eliminar cuando la ventana ya no tiene sentido (ver eliminar()).
   const [aviso, setAviso] = useState<string | null>(null);
 
@@ -58,6 +66,32 @@ function Detalle({ id }: { id: string }) {
     if (!respuesta.ok) return respuesta.error;
     setCorrigiendo(false);
     poner(respuesta.datos);
+    return null;
+  }
+
+  // Devolver: solo se llega aquí con un préstamo abierto. Mismo reparto que al eliminar:
+  //   - bien: se vuelve a la lista con un aviso;
+  //   - 404: otra persona lo eliminó; se vuelve a la lista;
+  //   - 409: ya lo devolvieron; se cierra la ventana (su botón solo podría fallar otra vez), se
+  //     recarga el detalle y el motivo queda como aviso en la página;
+  //   - cualquier otro error se queda en la ventana para poder reintentar.
+  async function devolver(prestamo: Prestamo, devolucion: DevolucionPrestamo) {
+    const respuesta = await pedir<{ prestamo: Prestamo }>(`${urlPrestamo(id)}/devolucion`, {
+      metodo: 'POST',
+      cuerpo: devolucion,
+    });
+    if (!respuesta.ok) {
+      if (respuesta.estado === 404) {
+        void navegar(aLista);
+      } else if (respuesta.estado === 409) {
+        setDevolviendo(false);
+        setAviso(respuesta.error);
+        void recargar();
+      }
+      return respuesta.error;
+    }
+    const devuelto = `${comprobante(prestamo.id)} · ${nombreDe(prestamo.equipo)}`;
+    void navegar(aLista, { state: { devuelto } });
     return null;
   }
 
@@ -75,7 +109,7 @@ function Detalle({ id }: { id: string }) {
     });
     if (!respuesta.ok) {
       if (respuesta.estado === 404) {
-        void navegar('/prestamos');
+        void navegar(aLista);
       } else if (respuesta.estado === 409) {
         setEliminando(false);
         setAviso(respuesta.error);
@@ -84,11 +118,11 @@ function Detalle({ id }: { id: string }) {
       return respuesta.error;
     }
     const eliminado = `${comprobante(prestamo.id)} · ${nombreDe(prestamo.equipo)}`;
-    void navegar('/prestamos', { state: { eliminado } });
+    void navegar(aLista, { state: { eliminado } });
     return null;
   }
 
-  const volver = <EnlaceVolver a="/prestamos" texto="Préstamos" />;
+  const volver = <EnlaceVolver a={aLista} texto="Préstamos" />;
 
   if (carga.estado === 'cargando') {
     return (
@@ -116,7 +150,7 @@ function Detalle({ id }: { id: string }) {
   const abierto = prestamo.fechaDevolucion === null;
 
   if (recienRegistrado) {
-    return <Confirmacion prestamo={prestamo} alVer={() => setRecienRegistrado(false)} />;
+    return <Confirmacion prestamo={prestamo} alVer={descartarRegistrado} />;
   }
 
   return (
@@ -162,6 +196,10 @@ function Detalle({ id }: { id: string }) {
             </dl>
             {abierto && (
               <div className="flex flex-wrap gap-3 border-t border-rl-linea pt-4">
+                <Boton onClick={() => setDevolviendo(true)}>
+                  <Icono nombre="check" tamano={17} />
+                  Registrar devolución
+                </Boton>
                 <Boton variante="texto" onClick={() => setCorrigiendo(true)}>
                   <Icono nombre="lapiz" tamano={17} />
                   Corregir fecha o nota
@@ -176,8 +214,15 @@ function Detalle({ id }: { id: string }) {
 
           <section className="flex flex-col gap-2 rounded-[10px] border border-rl-linea bg-white p-[22px]">
             <Dato titulo="Nota">{prestamo.nota ?? 'Sin nota'}</Dato>
+            {!abierto && (
+              <Dato titulo="Observaciones de la devolución">
+                {prestamo.observacionesDevolucion ?? 'Sin observaciones'}
+              </Dato>
+            )}
             <p className="m-0 text-[13.5px] text-rl-suave">
               Registrado por {prestamo.registradoPor} · {nombreDe(prestamo.equipo)}
+              {prestamo.devolucionRegistradaPor !== null &&
+                ` · Devolución registrada por ${prestamo.devolucionRegistradaPor}`}
             </p>
           </section>
         </div>
@@ -188,6 +233,14 @@ function Detalle({ id }: { id: string }) {
           prestamo={prestamo}
           alEnviar={corregir}
           alCerrar={() => setCorrigiendo(false)}
+        />
+      )}
+
+      {devolviendo && (
+        <DialogoDevolver
+          prestamo={prestamo}
+          alEnviar={(devolucion) => devolver(prestamo, devolucion)}
+          alCerrar={() => setDevolviendo(false)}
         />
       )}
 

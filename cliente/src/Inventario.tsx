@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ErrorConReintento, Titulo } from './components/Controles.tsx';
 import Buscador from './components/Buscador.tsx';
+import Pastilla from './components/Pastilla.tsx';
 import { etiquetaDeTipo, nombreDe, resumen } from './formato.ts';
 import TarjetaEquipo from './components/TarjetaEquipo.tsx';
 import { useEquipos } from './useEquipos.ts';
@@ -80,30 +81,5 @@ export default function Inventario() {
         </>
       )}
     </>
-  );
-}
-
-function Pastilla({
-  activa,
-  alPulsar,
-  children,
-}: {
-  activa: boolean;
-  alPulsar: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={activa}
-      onClick={alPulsar}
-      className={`min-h-11 rounded-full border px-4 text-[14.5px] font-semibold ${
-        activa
-          ? 'border-acento bg-acento text-white'
-          : 'border-rl-linea bg-white text-rl-tinta hover:bg-rl-hover'
-      }`}
-    >
-      {children}
-    </button>
   );
 }
