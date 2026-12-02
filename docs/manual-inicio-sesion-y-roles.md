@@ -475,7 +475,7 @@ Siguen los bocetos 07, 09, 10, 11 y 20.
 - **Confirmación:** justo después de registrar, el detalle muestra primero «Préstamo registrado» con el comprobante. «Ver préstamo» la quita; al recargar también se ve el detalle normal.
 - **Detalle:** número grande del equipo, responsable, fechas, nota y quién lo registró. «Corregir fecha o nota» abre una ventana con la fecha prevista, la nota y el motivo. «Eliminar por error» abre la ventana de eliminar (solo si el préstamo está abierto). «Registrar devolución» abre su ventana (solo si el préstamo está abierto); en un préstamo devuelto, el detalle muestra la devolución real, las observaciones y quién la registró.
 
-Capturas: `docs/capturas/17-prestamos.jpg`, `18-registrar-prestamo.jpg`, `19-prestamo-registrado.jpg`, `20-detalle-prestamo.jpg`, `21-alguien-se-adelanto.jpg` y `22-eliminar-prestamo.jpg`.
+Capturas: `docs/capturas/17-prestamos.jpg`, `18-registrar-prestamo.jpg`, `19-prestamo-registrado.jpg`, `20-detalle-prestamo.jpg`, `21-alguien-se-adelanto.jpg`, `22-eliminar-prestamo.jpg` y `23-devolver-prestamo.jpg`.
 
 ### Un equipo, un préstamo abierto (Issue #9)
 Es la regla que nunca se recorta: si un equipo pudiera tener dos préstamos abiertos, tendría dos responsables y Relevo dejaría de saber quién lo tiene.
@@ -496,6 +496,8 @@ Cierra el ciclo: un préstamo se abre, se devuelve y queda en el historial.
 - **«Hoy» lo manda el cliente.** Qué está vencido depende del día, y el servidor (UTC) puede estar en otro día que quien mira. El cliente manda su fecha local en `hoy`; el servidor solo la acepta dentro de un día de margen (si no, 400). Sin `hoy`, usa el suyo.
 - **La búsqueda es del servidor** (con páginas, filtrar en el navegador solo vería una). Busca en «tipo número» y en el nombre de la persona sin distinguir mayúsculas ni acentos: la base no trae la extensión `unaccent`, así que se pliega con `translate(lower(…))` en SQL. Los `%`, `_` y `\` que escriba la persona se buscan como texto, no como comodines.
 - **En la pantalla:** «Registrar devolución» abre la ventana con la fecha de hoy (entre la salida y hoy) y las observaciones. Si sale bien, se vuelve a la lista con el aviso «Préstamo PR-… devuelto.» (no dice que el equipo quedó disponible: si pasó a mantenimiento, no lo estaría). Si el servidor lo rechaza, el reparto es el de eliminar: un 404 vuelve a la lista, un 409 cierra la ventana, recarga el detalle y deja el aviso en la página, y cualquier otro error se queda en la ventana para reintentar. La lista guarda el filtro, la búsqueda y la página en la dirección (`?estado=vencidos&q=ana&pagina=2`), así que recargar o volver atrás conserva la vista; el buscador espera una pausa corta antes de pedir.
+![Ventana para registrar la devolución de un préstamo](capturas/23-devolver-prestamo.jpg)
+
 - **Un solo mecanismo para los avisos:** `useMarcaDeNavegacion` lee la marca que una pantalla deja en `location.state` (`registrado`, `eliminado`, `devuelto`), la copia a un estado propio y la borra del historial para que no vuelva a salir al recargar.
 
 ### Pruebas
