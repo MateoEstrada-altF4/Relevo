@@ -351,7 +351,8 @@ export async function corregirPrestamo(
 export type ResultadoEliminacion = 'eliminado' | 'no-existe' | 'devuelto';
 
 // Elimina un préstamo ABIERTO que se registró por error, en una sola sentencia: borra el
-// préstamo, deja el equipo "disponible" y anota "eliminar_prestamo" en la auditoría con el
+// préstamo, deja el equipo "disponible" (solo si seguía "prestado", igual que al devolver: si
+// pasó a mantenimiento, ese estado no se pisa) y anota "eliminar_prestamo" en la auditoría con el
 // motivo y los datos mínimos. O pasa todo o no pasa nada. Si dos eliminaciones llegan a la vez,
 // la segunda espera el bloqueo de la fila, ya no la encuentra y responde "no-existe".
 // Los avisos del préstamo se borran solos (ON DELETE CASCADE).
@@ -372,7 +373,7 @@ export async function eliminarPrestamo(
        returning id, equipo_id, persona_id, fecha_salida, fecha_prevista, registrado_por),
      libre as (
        update equipo e set estado = 'disponible', actualizado_en = now()
-         from borrado b where e.id = b.equipo_id),
+         from borrado b where e.id = b.equipo_id and e.estado = 'prestado'),
      aud as (
        insert into auditoria (usuario_id, accion, registro_id, motivo, datos)
        select $2, 'eliminar_prestamo', b.id, $3,

@@ -569,6 +569,17 @@ describe('/api/prestamos con la base de datos real', () => {
       });
     });
 
+    test('si el equipo pasó a mantenimiento, el préstamo se elimina y el equipo no cambia', async () => {
+      const prestamo = await registrar();
+      await pool.query(`update equipo set estado = 'en_mantenimiento' where id = $1`, [
+        prestamo.equipo.id,
+      ]);
+      const r = await eliminar(prestamo.id, { motivo: 'Error' });
+      assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
+      assert.equal(await existe(prestamo.id), false);
+      assert.equal(await estadoDe(prestamo.equipo.id), 'en_mantenimiento');
+    });
+
     test('el administrador también puede; el usuario recibe 403 y nada cambia', async () => {
       const prestamo = await registrar();
       assert.equal((await eliminar(prestamo.id, { motivo: 'x' }, 'usuario')).estado, 403);
