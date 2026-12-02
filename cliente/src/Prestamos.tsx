@@ -3,14 +3,29 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import Buscador from './components/Buscador.tsx';
 import { Boton, ErrorConReintento, Titulo } from './components/Controles.tsx';
 import { Celda, Tabla } from './components/Tabla.tsx';
+import FiltrosPrestamos from './components/FiltrosPrestamos.tsx';
 import { Icono } from './components/Iconos.tsx';
+import Paginacion from './components/Paginacion.tsx';
 import PildoraPrestamo from './components/PildoraPrestamo.tsx';
 import { fechaCorta, nombreDe } from './formato.ts';
 import { estadoDe, hoyLocal, parametrosDeVista, vistaDesdeUrl } from './prestamos.ts';
+import type { FiltroEstado, VistaLista } from './prestamos.ts';
 import { useMarcaDeNavegacion } from './useMarcaDeNavegacion.ts';
 import { usePrestamos } from './usePrestamos.ts';
 
 const esTexto = (valor: unknown): valor is string => typeof valor === 'string';
+
+// Lo que se dice cuando no hay nada que mostrar, según lo que se pidió.
+function textoVacio(vista: VistaLista): string {
+  if (vista.q !== '') return `Sin resultados para “${vista.q}”`;
+  const porEstado: Record<FiltroEstado, string> = {
+    todos: 'Todavía no hay préstamos. Registra el primero con «Registrar préstamo».',
+    activos: 'No hay préstamos activos.',
+    vencidos: 'No hay préstamos vencidos.',
+    devueltos: 'Todavía no hay préstamos devueltos.',
+  };
+  return porEstado[vista.estado];
+}
 
 // Cuánto espera el buscador después de la última tecla antes de pedir (no una petición por tecla).
 const ESPERA_BUSQUEDA_MS = 300;
@@ -50,6 +65,12 @@ export default function Prestamos() {
   if (qVista !== vista.q) {
     setQVista(vista.q);
     setEscrito((actual) => (actual.trim() === vista.q ? actual : vista.q));
+  }
+
+  // Cambiar de filtro o de página reescribe la dirección (sin la búsqueda a medias: esa la
+  // escribe el efecto de arriba). Cambiar de filtro vuelve a la página 1.
+  function irA(cambios: Partial<VistaLista>) {
+    setParams(parametrosDeVista({ ...vista, ...cambios }));
   }
 
   const hoy = hoyLocal();
@@ -92,13 +113,20 @@ export default function Prestamos() {
 
       {carga.estado === 'listo' && (
         <>
-          <Buscador valor={escrito} alCambiar={setEscrito} texto="Buscar equipo o persona" />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {pagina && (
+              <FiltrosPrestamos
+                activo={vista.estado}
+                conteos={pagina.conteos}
+                alElegir={(estado) => irA({ estado, pagina: 1 })}
+              />
+            )}
+            <Buscador valor={escrito} alCambiar={setEscrito} texto="Buscar equipo o persona" />
+          </div>
 
           {visibles.length === 0 ? (
             <p className="m-0 rounded-[10px] border border-rl-linea bg-white px-5 py-6 text-rl-suave">
-              {vista.q === '' && vista.estado === 'todos'
-                ? 'Todavía no hay préstamos. Registra el primero con «Registrar préstamo».'
-                : `Sin resultados para “${vista.q}”`}
+              {textoVacio(vista)}
             </p>
           ) : (
             <Tabla
@@ -135,6 +163,14 @@ export default function Prestamos() {
                 </tr>
               ))}
             </Tabla>
+          )}
+
+          {pagina && (
+            <Paginacion
+              pagina={pagina.pagina}
+              paginas={pagina.paginas}
+              alIr={(destino) => irA({ pagina: destino })}
+            />
           )}
         </>
       )}
