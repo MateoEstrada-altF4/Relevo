@@ -1,6 +1,6 @@
 import type { ConsultaBd } from '../bd.ts';
 import { codigoDe, VIOLACION_CHECK, VIOLACION_LLAVE_FORANEA, VIOLACION_UNICA } from '../errores.ts';
-import type { CorreccionPrestamo, DatosPrestamoNuevo } from './validacion.ts';
+import type { CorreccionPrestamo, DatosDevolucion, DatosPrestamoNuevo } from './validacion.ts';
 
 export interface Prestamo {
   id: number;
@@ -10,6 +10,9 @@ export interface Prestamo {
   fechaSalida: string;
   fechaPrevista: string;
   fechaDevolucion: string | null;
+  // Cómo volvió el equipo y la cuenta que registró la devolución; null mientras esté abierto.
+  observacionesDevolucion: string | null;
+  devolucionRegistradaPor: string | null;
   nota: string | null;
   // Nombre de la cuenta que lo registró.
   registradoPor: string;
@@ -26,6 +29,8 @@ interface FilaPrestamo {
   fecha_salida: string;
   fecha_prevista: string;
   fecha_devolucion: string | null;
+  observaciones_devolucion: string | null;
+  devolucion_registrada_por: string | null;
   nota: string | null;
   registrado_por: string;
   creado_en: Date;
@@ -36,13 +41,15 @@ interface FilaPrestamo {
 const SELECT_PRESTAMO = `
   select p.id, e.id as equipo_id, t.nombre as tipo, e.numero, pe.nombre as persona,
          p.fecha_salida::text as fecha_salida, p.fecha_prevista::text as fecha_prevista,
-         p.fecha_devolucion::text as fecha_devolucion, p.nota,
+         p.fecha_devolucion::text as fecha_devolucion,
+         p.observaciones_devolucion, ud.nombre as devolucion_registrada_por, p.nota,
          u.nombre as registrado_por, p.creado_en
     from prestamo p
     join equipo e on e.id = p.equipo_id
     join tipo_equipo t on t.id = e.tipo_equipo_id
     join persona pe on pe.id = p.persona_id
-    join usuario u on u.id = p.registrado_por`;
+    join usuario u on u.id = p.registrado_por
+    left join usuario ud on ud.id = p.devolucion_registrada_por`;
 
 function aPrestamo(fila: FilaPrestamo): Prestamo {
   return {
@@ -52,6 +59,8 @@ function aPrestamo(fila: FilaPrestamo): Prestamo {
     fechaSalida: fila.fecha_salida,
     fechaPrevista: fila.fecha_prevista,
     fechaDevolucion: fila.fecha_devolucion,
+    observacionesDevolucion: fila.observaciones_devolucion,
+    devolucionRegistradaPor: fila.devolucion_registrada_por,
     nota: fila.nota,
     registradoPor: fila.registrado_por,
     creadoEn: fila.creado_en,
@@ -317,4 +326,46 @@ export async function eliminarPrestamo(
     }
   }
   return 'eliminado';
+}
+
+export type ResultadoDevolucion =
+  { prestamo: Prestamo } | { problema: 'no-existe' | 'devuelto' | 'antes-de-salida' };
+
+// Cierra un préstamo ABIERTO en una sola sentencia: pone la fecha, quién la registró y las
+// observaciones, y deja el equipo "disponible" solo si seguía "prestado" (si mientras tanto pasó
+// a mantenimiento, ese estado no se pisa). Si dos devoluciones llegan a la vez, la segunda espera
+// el bloqueo de la fila, ya no la encuentra abierta y responde "devuelto". Que la fecha no sea
+// anterior a la salida lo impone la base (prestamo_devolucion_ck); si falla, la sentencia entera
+// se deshace.
+export async function devolverPrestamo(
+  bd: ConsultaBd,
+  id: number,
+  datos: DatosDevolucion,
+  usuarioId: number,
+): Promise<ResultadoDevolucion> {
+  let cerrado: boolean;
+  try {
+    const { rowCount } = await bd.query(
+      `with cierre as (
+         update prestamo
+            set fecha_devolucion = $2::date, devolucion_registrada_por = $3,
+                observaciones_devolucion = $4, actualizado_en = now()
+          where id = $1 and fecha_devolucion is null
+         returning equipo_id),
+       libre as (
+         update equipo e set estado = 'disponible', actualizado_en = now()
+           from cierre c where e.id = c.equipo_id and e.estado = 'prestado')
+       select equipo_id from cierre`,
+      [id, datos.fechaDevolucion, usuarioId, datos.observaciones],
+    );
+    cerrado = rowCount !== 0;
+  } catch (error) {
+    if (codigoDe(error) === VIOLACION_CHECK) return { problema: 'antes-de-salida' };
+    throw error;
+  }
+
+  const prestamo = await buscarPrestamo(bd, id);
+  if (!prestamo) return { problema: 'no-existe' };
+  if (!cerrado) return { problema: 'devuelto' };
+  return { prestamo };
 }

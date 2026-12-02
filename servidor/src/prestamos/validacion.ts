@@ -92,7 +92,27 @@ const esquemaEliminacion = z.object(
   { error: MENSAJE_MOTIVO_OBLIGATORIO },
 );
 
+// Devolver un préstamo: la fecha (hasta mañana UTC, por la zona de quien registra; que no sea
+// anterior a la salida lo impone la base) y unas observaciones opcionales ("cómo volvió").
+const MENSAJE_FECHA_DEVOLUCION = 'Elige la fecha de devolución';
+const MENSAJE_FUTURA = 'La devolución no puede ser de una fecha futura';
+const MENSAJE_OBSERVACIONES = `Las observaciones no pueden pasar de ${LARGO_MAX_NOTA} caracteres`;
+
+function esquemaDevolucion(hoyUtc: string) {
+  const hasta = sumarDias(hoyUtc, 1);
+  return z.object(
+    {
+      fechaDevolucion: fecha.refine((dia) => dia <= hasta, MENSAJE_FUTURA),
+      observaciones: textoOpcional(MENSAJE_OBSERVACIONES)
+        .optional()
+        .transform((texto) => texto ?? null),
+    },
+    { error: MENSAJE_FECHA_DEVOLUCION },
+  );
+}
+
 export type DatosPrestamoNuevo = z.infer<ReturnType<typeof esquemaPrestamoNuevo>>;
+export type DatosDevolucion = z.infer<ReturnType<typeof esquemaDevolucion>>;
 export type CorreccionPrestamo = z.infer<typeof esquemaCorreccion>;
 
 // `hoyUtc` es la fecha de hoy en UTC ("AAAA-MM-DD"); la ruta la calcula y las pruebas la fijan.
@@ -106,4 +126,8 @@ export function validarCorreccion(cuerpo: unknown): Lectura<CorreccionPrestamo> 
 
 export function validarEliminacion(cuerpo: unknown): Lectura<{ motivo: string }> {
   return leer(esquemaEliminacion, cuerpo);
+}
+
+export function validarDevolucion(cuerpo: unknown, hoyUtc: string): Lectura<DatosDevolucion> {
+  return leer(esquemaDevolucion(hoyUtc), cuerpo);
 }

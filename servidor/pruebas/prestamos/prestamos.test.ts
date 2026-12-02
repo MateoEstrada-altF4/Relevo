@@ -23,6 +23,8 @@ interface PrestamoJson {
   fechaSalida: string;
   fechaPrevista: string;
   fechaDevolucion: string | null;
+  observacionesDevolucion: string | null;
+  devolucionRegistradaPor: string | null;
   nota: string | null;
   registradoPor: string;
   creadoEn: string;
@@ -674,6 +676,150 @@ describe('/api/prestamos con la base de datos real', () => {
       );
       assert.equal(otra.estado, 201, JSON.stringify(otra.cuerpo));
       assert.equal(await estadoDe(prestamo.equipo.id), 'prestado');
+    });
+  });
+
+  describe('devolver', () => {
+    async function registrar(cambios: Record<string, unknown> = {}): Promise<PrestamoJson> {
+      const r = await pedir(
+        'POST',
+        '/api/prestamos',
+        cookies.encargado,
+        cuerpoPrestamo(await crearEquipo(), cambios),
+      );
+      assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
+      return r.cuerpo?.prestamo as PrestamoJson;
+    }
+
+    const devolver = (id: number | string, cuerpo: unknown, rol: Rol = 'encargado') =>
+      pedir('POST', `/api/prestamos/${id}/devolucion`, cookies[rol], cuerpo);
+
+    const abierto = async (id: number) =>
+      (await pedir('GET', `/api/prestamos/${id}`, cookies.encargado)).cuerpo?.prestamo
+        ?.fechaDevolucion === null;
+
+    test('cierra el préstamo, deja el equipo disponible y guarda quién y las observaciones', async () => {
+      const prestamo = await registrar();
+      const r = await devolver(prestamo.id, {
+        fechaDevolucion: hoy(),
+        observaciones: '  Volvió con el cable  ',
+      });
+      assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
+      assert.equal(r.cuerpo?.prestamo?.fechaDevolucion, hoy());
+      assert.equal(r.cuerpo?.prestamo?.observacionesDevolucion, 'Volvió con el cable');
+      assert.equal(r.cuerpo?.prestamo?.devolucionRegistradaPor, prestamo.registradoPor);
+      assert.equal(await estadoDe(prestamo.equipo.id), 'disponible');
+      const { rows } = await pool.query<{ n: number }>(
+        `select count(*)::int as n from prestamo p join usuario u on u.id = p.devolucion_registrada_por
+          where p.id = $1`,
+        [prestamo.id],
+      );
+      assert.equal(rows[0].n, 1);
+    });
+
+    test('las observaciones son opcionales: sin ellas o en blanco quedan en null', async () => {
+      const a = await registrar();
+      const b = await registrar();
+      assert.equal(
+        (await devolver(a.id, { fechaDevolucion: hoy() })).cuerpo?.prestamo
+          ?.observacionesDevolucion,
+        null,
+      );
+      const r = await devolver(b.id, { fechaDevolucion: hoy(), observaciones: '   ' });
+      assert.equal(r.cuerpo?.prestamo?.observacionesDevolucion, null);
+    });
+
+    test('sin sesión recibe 401, el usuario 403 y el administrador puede; sin cambios para los dos primeros', async () => {
+      const prestamo = await registrar();
+      assert.equal(
+        (
+          await pedir('POST', `/api/prestamos/${prestamo.id}/devolucion`, undefined, {
+            fechaDevolucion: hoy(),
+          })
+        ).estado,
+        401,
+      );
+      assert.equal(
+        (await devolver(prestamo.id, { fechaDevolucion: hoy() }, 'usuario')).estado,
+        403,
+      );
+      assert.equal(await abierto(prestamo.id), true);
+      assert.equal(
+        (await devolver(prestamo.id, { fechaDevolucion: hoy() }, 'administrador')).estado,
+        200,
+      );
+    });
+
+    test('fecha futura, anterior a la salida, inválida, ausente u observaciones largas: 400 y nada cambia', async () => {
+      const prestamo = await registrar();
+      const casos: unknown[] = [
+        { fechaDevolucion: sumarDias(hoy(), 2) },
+        { fechaDevolucion: sumarDias(hoy(), -1) },
+        { fechaDevolucion: '2026-02-30' },
+        { fechaDevolucion: 'ayer' },
+        {},
+        null,
+        { fechaDevolucion: hoy(), observaciones: 'x'.repeat(501) },
+      ];
+      for (const cuerpo of casos) {
+        const r = await devolver(prestamo.id, cuerpo);
+        assert.equal(r.estado, 400, JSON.stringify(cuerpo)?.slice(0, 50));
+        assert.ok(r.cuerpo?.error);
+      }
+      assert.equal(await abierto(prestamo.id), true);
+      assert.equal(await estadoDe(prestamo.equipo.id), 'prestado');
+    });
+
+    test('la fecha de mañana UTC (margen por la zona de quien registra) se acepta', async () => {
+      const prestamo = await registrar();
+      const r = await devolver(prestamo.id, { fechaDevolucion: sumarDias(hoy(), 1) });
+      assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
+    });
+
+    test('un préstamo ya devuelto da 409 y no cambia nada', async () => {
+      const prestamo = await registrar();
+      assert.equal(
+        (await devolver(prestamo.id, { fechaDevolucion: hoy(), observaciones: 'Primera' })).estado,
+        200,
+      );
+      const r = await devolver(prestamo.id, { fechaDevolucion: hoy(), observaciones: 'Segunda' });
+      assert.equal(r.estado, 409);
+      assert.equal(r.cuerpo?.error, 'El préstamo ya se devolvió');
+      const actual = await pedir('GET', `/api/prestamos/${prestamo.id}`, cookies.encargado);
+      assert.equal(actual.cuerpo?.prestamo?.observacionesDevolucion, 'Primera');
+    });
+
+    test('un préstamo inexistente o un id que no es número dan 404', async () => {
+      assert.equal((await devolver(999999999, { fechaDevolucion: hoy() })).estado, 404);
+      assert.equal((await devolver('abc', { fechaDevolucion: hoy() })).estado, 404);
+    });
+
+    test('dos devoluciones a la vez: una da 200 y la otra 409', async () => {
+      for (let ronda = 0; ronda < 5; ronda++) {
+        const prestamo = await registrar();
+        const resultados = await Promise.all([
+          devolver(prestamo.id, { fechaDevolucion: hoy() }),
+          devolver(prestamo.id, { fechaDevolucion: hoy() }),
+        ]);
+        assert.deepEqual(resultados.map((r) => r.estado).sort(), [200, 409]);
+        assert.equal(await estadoDe(prestamo.equipo.id), 'disponible');
+      }
+    });
+
+    test('si el equipo pasó a mantenimiento, el préstamo se cierra y el equipo no cambia', async () => {
+      const prestamo = await registrar();
+      await pool.query(`update equipo set estado = 'en_mantenimiento' where id = $1`, [
+        prestamo.equipo.id,
+      ]);
+      const r = await devolver(prestamo.id, { fechaDevolucion: hoy() });
+      assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
+      assert.equal(await estadoDe(prestamo.equipo.id), 'en_mantenimiento');
+    });
+
+    test('un préstamo abierto trae las columnas de devolución en null', async () => {
+      const prestamo = await registrar();
+      assert.equal(prestamo.observacionesDevolucion, null);
+      assert.equal(prestamo.devolucionRegistradaPor, null);
     });
   });
 });
