@@ -82,6 +82,13 @@ export interface PaginaPrestamos {
   conteos: { activos: number; vencidos: number; devueltos: number };
 }
 
+// Lo que se manda para devolver un préstamo (POST /api/prestamos/:id/devolucion). Las
+// observaciones vacías se mandan como texto vacío: el servidor las guarda como null.
+export interface DevolucionPrestamo {
+  fechaDevolucion: string;
+  observaciones: string;
+}
+
 export const FILTROS = ['todos', 'activos', 'vencidos', 'devueltos'] as const;
 export type FiltroEstado = (typeof FILTROS)[number];
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import Buscador from './components/Buscador.tsx';
 import { Boton, ErrorConReintento, Titulo } from './components/Controles.tsx';
@@ -40,6 +41,8 @@ export default function Prestamos() {
   const navegar = useNavigate();
   // Al volver de eliminar un préstamo llega "eliminado" (comprobante y equipo).
   const [eliminado, descartarEliminado] = useMarcaDeNavegacion('eliminado', esTexto);
+  // Y al volver de devolver uno, "devuelto" (también comprobante y equipo).
+  const [devuelto, descartarDevuelto] = useMarcaDeNavegacion('devuelto', esTexto);
 
   // Lo que se escribe en el buscador pasa a la dirección tras una pausa corta (siempre desde la
   // página 1). El texto se guarda aparte: la dirección lo recorta, y escribir "ana " con el
@@ -91,18 +94,13 @@ export default function Prestamos() {
       </header>
 
       {eliminado !== null && (
-        <p
-          role="status"
-          className="m-0 flex items-center gap-2.5 rounded-lg bg-rl-celeste px-3.5 py-3 text-sm text-rl-teal"
-        >
-          <Icono nombre="check" tamano={17} />
-          <span className="flex-1">
-            Préstamo {eliminado} eliminado. El equipo quedó disponible.
-          </span>
-          <Boton variante="texto" onClick={descartarEliminado}>
-            Cerrar
-          </Boton>
-        </p>
+        <Aviso alCerrar={descartarEliminado}>
+          Préstamo {eliminado} eliminado. El equipo quedó disponible.
+        </Aviso>
+      )}
+
+      {devuelto !== null && (
+        <Aviso alCerrar={descartarDevuelto}>Préstamo {devuelto} devuelto.</Aviso>
       )}
 
       {carga.estado === 'cargando' && <p className="m-0 text-rl-suave">Cargando los préstamos…</p>}
@@ -175,5 +173,21 @@ export default function Prestamos() {
         </>
       )}
     </>
+  );
+}
+
+// El mensaje de confirmación que queda sobre la lista después de eliminar o devolver.
+function Aviso({ children, alCerrar }: { children: ReactNode; alCerrar: () => void }) {
+  return (
+    <p
+      role="status"
+      className="m-0 flex items-center gap-2.5 rounded-lg bg-rl-celeste px-3.5 py-3 text-sm text-rl-teal"
+    >
+      <Icono nombre="check" tamano={17} />
+      <span className="flex-1">{children}</span>
+      <Boton variante="texto" onClick={alCerrar}>
+        Cerrar
+      </Boton>
+    </p>
   );
 }

@@ -5,13 +5,14 @@ import { pedir } from './api.ts';
 import Comprobante from './components/Comprobante.tsx';
 import { Alerta, Boton, ErrorConReintento, Titulo } from './components/Controles.tsx';
 import DialogoCorregir from './components/DialogoCorregir.tsx';
+import DialogoDevolver from './components/DialogoDevolver.tsx';
 import DialogoEliminarPrestamo from './components/DialogoEliminarPrestamo.tsx';
 import EnlaceVolver from './components/EnlaceVolver.tsx';
 import { Icono } from './components/Iconos.tsx';
 import PildoraPrestamo from './components/PildoraPrestamo.tsx';
 import { dosCifras, fechaCorta, mayusculaInicial, nombreDe } from './formato.ts';
 import { comprobante, estadoDe, hoyLocal, textoEstado, urlPrestamo } from './prestamos.ts';
-import type { CorreccionPrestamo, Prestamo } from './prestamos.ts';
+import type { CorreccionPrestamo, DevolucionPrestamo, Prestamo } from './prestamos.ts';
 import { useCarga } from './useCarga.ts';
 import { useMarcaDeNavegacion } from './useMarcaDeNavegacion.ts';
 
@@ -44,6 +45,7 @@ function Detalle({ id }: { id: string }) {
   const { carga, recargar, poner } = useCarga(leer);
   const [corrigiendo, setCorrigiendo] = useState(false);
   const [eliminando, setEliminando] = useState(false);
+  const [devolviendo, setDevolviendo] = useState(false);
   // Lo que pasó al intentar eliminar cuando la ventana ya no tiene sentido (ver eliminar()).
   const [aviso, setAviso] = useState<string | null>(null);
 
@@ -55,6 +57,32 @@ function Detalle({ id }: { id: string }) {
     if (!respuesta.ok) return respuesta.error;
     setCorrigiendo(false);
     poner(respuesta.datos);
+    return null;
+  }
+
+  // Devolver: solo se llega aquí con un préstamo abierto. Mismo reparto que al eliminar:
+  //   - bien: se vuelve a la lista con un aviso;
+  //   - 404: otra persona lo eliminó; se vuelve a la lista;
+  //   - 409: ya lo devolvieron; se cierra la ventana (su botón solo podría fallar otra vez), se
+  //     recarga el detalle y el motivo queda como aviso en la página;
+  //   - cualquier otro error se queda en la ventana para poder reintentar.
+  async function devolver(prestamo: Prestamo, devolucion: DevolucionPrestamo) {
+    const respuesta = await pedir<{ prestamo: Prestamo }>(`${urlPrestamo(id)}/devolucion`, {
+      metodo: 'POST',
+      cuerpo: devolucion,
+    });
+    if (!respuesta.ok) {
+      if (respuesta.estado === 404) {
+        void navegar('/prestamos');
+      } else if (respuesta.estado === 409) {
+        setDevolviendo(false);
+        setAviso(respuesta.error);
+        void recargar();
+      }
+      return respuesta.error;
+    }
+    const devuelto = `${comprobante(prestamo.id)} · ${nombreDe(prestamo.equipo)}`;
+    void navegar('/prestamos', { state: { devuelto } });
     return null;
   }
 
@@ -159,6 +187,10 @@ function Detalle({ id }: { id: string }) {
             </dl>
             {abierto && (
               <div className="flex flex-wrap gap-3 border-t border-rl-linea pt-4">
+                <Boton onClick={() => setDevolviendo(true)}>
+                  <Icono nombre="check" tamano={17} />
+                  Registrar devolución
+                </Boton>
                 <Boton variante="texto" onClick={() => setCorrigiendo(true)}>
                   <Icono nombre="lapiz" tamano={17} />
                   Corregir fecha o nota
@@ -173,8 +205,15 @@ function Detalle({ id }: { id: string }) {
 
           <section className="flex flex-col gap-2 rounded-[10px] border border-rl-linea bg-white p-[22px]">
             <Dato titulo="Nota">{prestamo.nota ?? 'Sin nota'}</Dato>
+            {!abierto && (
+              <Dato titulo="Observaciones de la devolución">
+                {prestamo.observacionesDevolucion ?? 'Sin observaciones'}
+              </Dato>
+            )}
             <p className="m-0 text-[13.5px] text-rl-suave">
               Registrado por {prestamo.registradoPor} · {nombreDe(prestamo.equipo)}
+              {prestamo.devolucionRegistradaPor !== null &&
+                ` · Devolución registrada por ${prestamo.devolucionRegistradaPor}`}
             </p>
           </section>
         </div>
@@ -185,6 +224,14 @@ function Detalle({ id }: { id: string }) {
           prestamo={prestamo}
           alEnviar={corregir}
           alCerrar={() => setCorrigiendo(false)}
+        />
+      )}
+
+      {devolviendo && (
+        <DialogoDevolver
+          prestamo={prestamo}
+          alEnviar={(devolucion) => devolver(prestamo, devolucion)}
+          alCerrar={() => setDevolviendo(false)}
         />
       )}
 
