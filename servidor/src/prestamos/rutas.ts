@@ -14,6 +14,7 @@ import {
 import { fechaLegible } from './modelo.ts';
 import {
   MENSAJE_ORDEN_FECHAS,
+  validarConsulta,
   validarCorreccion,
   validarDevolucion,
   validarEliminacion,
@@ -41,8 +42,14 @@ export function crearRutasPrestamos({ bd }: { bd: ConsultaBd }): Router {
   const router = Router();
   router.use(exigirAcceso(bd));
 
-  router.get('/', async (_req, res) => {
-    res.json({ prestamos: await listarPrestamos(bd) });
+  // La lista, filtrada por estado, con búsqueda y por páginas (ver listarPrestamos).
+  router.get('/', async (req, res) => {
+    const lectura = validarConsulta(req.query, hoyUtc());
+    if ('error' in lectura) {
+      res.status(400).json({ error: lectura.error });
+      return;
+    }
+    res.json(await listarPrestamos(bd, lectura.datos));
   });
 
   router.get('/:id', conIdPrestamo, async (_req, res) => {

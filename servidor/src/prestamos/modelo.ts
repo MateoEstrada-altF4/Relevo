@@ -5,6 +5,13 @@ export const LARGO_MAX_NOMBRE = 100;
 export const LARGO_MAX_NOTA = 500;
 // Cuántos días atrás puede ser la salida: permite anotar tarde un préstamo que ya ocurrió.
 export const DIAS_ATRAS_SALIDA = 7;
+// Cuántos préstamos trae cada página de la lista.
+export const TAMANO_PAGINA = 20;
+// Los filtros de la lista. "Activo" es el abierto que aún no pasó su fecha prevista (incluye el
+// que vence hoy); "vencido", el abierto cuya fecha prevista ya pasó; "devuelto", el que tiene
+// fecha de devolución.
+export const ESTADOS_LISTA = ['todos', 'activos', 'vencidos', 'devueltos'] as const;
+export type EstadoLista = (typeof ESTADOS_LISTA)[number];
 
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 

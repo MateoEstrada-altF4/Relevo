@@ -1,6 +1,12 @@
 import type { ConsultaBd } from '../bd.ts';
 import { codigoDe, VIOLACION_CHECK, VIOLACION_LLAVE_FORANEA, VIOLACION_UNICA } from '../errores.ts';
-import type { CorreccionPrestamo, DatosDevolucion, DatosPrestamoNuevo } from './validacion.ts';
+import { TAMANO_PAGINA } from './modelo.ts';
+import type {
+  ConsultaPrestamos,
+  CorreccionPrestamo,
+  DatosDevolucion,
+  DatosPrestamoNuevo,
+} from './validacion.ts';
 
 export interface Prestamo {
   id: number;
@@ -38,18 +44,22 @@ interface FilaPrestamo {
 
 // Los DATE se piden como texto (::text): convertidos a Date de JavaScript, la zona horaria
 // podría correr la fecha un día.
-const SELECT_PRESTAMO = `
-  select p.id, e.id as equipo_id, t.nombre as tipo, e.numero, pe.nombre as persona,
-         p.fecha_salida::text as fecha_salida, p.fecha_prevista::text as fecha_prevista,
-         p.fecha_devolucion::text as fecha_devolucion,
-         p.observaciones_devolucion, ud.nombre as devolucion_registrada_por, p.nota,
-         u.nombre as registrado_por, p.creado_en
+// De dónde salen los préstamos (con su equipo, su persona y quienes registraron). La lista
+// filtrada y los conteos usan las mismas uniones.
+const DESDE_PRESTAMO = `
     from prestamo p
     join equipo e on e.id = p.equipo_id
     join tipo_equipo t on t.id = e.tipo_equipo_id
     join persona pe on pe.id = p.persona_id
     join usuario u on u.id = p.registrado_por
     left join usuario ud on ud.id = p.devolucion_registrada_por`;
+
+const SELECT_PRESTAMO = `
+  select p.id, e.id as equipo_id, t.nombre as tipo, e.numero, pe.nombre as persona,
+         p.fecha_salida::text as fecha_salida, p.fecha_prevista::text as fecha_prevista,
+         p.fecha_devolucion::text as fecha_devolucion,
+         p.observaciones_devolucion, ud.nombre as devolucion_registrada_por, p.nota,
+         u.nombre as registrado_por, p.creado_en${DESDE_PRESTAMO}`;
 
 function aPrestamo(fila: FilaPrestamo): Prestamo {
   return {
@@ -67,16 +77,86 @@ function aPrestamo(fila: FilaPrestamo): Prestamo {
   };
 }
 
-// Primero los abiertos, del que vence antes al que vence después; luego los devueltos, del más
-// reciente al más antiguo.
-export async function listarPrestamos(bd: ConsultaBd): Promise<Prestamo[]> {
+export interface PaginaPrestamos {
+  prestamos: Prestamo[];
+  // Cuántos préstamos cumplen el filtro y la búsqueda (todas las páginas), y la página que se
+  // devuelve de las `paginas` que hay (siempre al menos 1).
+  total: number;
+  pagina: number;
+  paginas: number;
+  // Cuántos hay de cada estado en TODO el historial, sin filtro ni búsqueda: rotulan los filtros.
+  conteos: { activos: number; vencidos: number; devueltos: number };
+}
+
+// "Sin acentos ni mayúsculas": las vocales con tilde y la eñe pasan a su letra simple (la base no
+// trae la extensión unaccent, y así "perez" encuentra a "Pérez").
+const CON_ACENTO = 'áéíóúüñÁÉÍÓÚÜÑ';
+const SIN_ACENTO = 'aeiouunaeiouun';
+const plegar = (texto: string) => `translate(lower(${texto}), '${CON_ACENTO}', '${SIN_ACENTO}')`;
+
+// Para que `%`, `_` y `\\` de lo que escribe la persona se busquen como texto y no como comodines.
+const escaparLike = (texto: string) => texto.replace(/[\\%_]/g, '\\$&');
+
+// El orden de siempre: primero los abiertos, del que vence antes al que vence después; luego los
+// devueltos, del más reciente al más antiguo. Se filtra por estado ("hoy" es la fecha de quien
+// mira) y por lo que se busca (equipo o persona), y se devuelve una página con los conteos. Los
+// valores van como parámetros; el `where` solo une fragmentos fijos.
+export async function listarPrestamos(
+  bd: ConsultaBd,
+  consulta: ConsultaPrestamos,
+): Promise<PaginaPrestamos> {
+  const condiciones: string[] = [];
+  const valores: unknown[] = [];
+  const parametro = (valor: unknown) => `$${valores.push(valor)}`;
+  if (consulta.estado === 'activos') {
+    condiciones.push(
+      `p.fecha_devolucion is null and p.fecha_prevista >= ${parametro(consulta.hoy)}::date`,
+    );
+  } else if (consulta.estado === 'vencidos') {
+    condiciones.push(
+      `p.fecha_devolucion is null and p.fecha_prevista < ${parametro(consulta.hoy)}::date`,
+    );
+  } else if (consulta.estado === 'devueltos') {
+    condiciones.push('p.fecha_devolucion is not null');
+  }
+  if (consulta.q !== '') {
+    const buscado = parametro(escaparLike(consulta.q));
+    condiciones.push(
+      `${plegar(`t.nombre || ' ' || case when e.numero < 10 then '0' || e.numero else e.numero::text end || ' ' || pe.nombre`)}
+         like '%' || ${plegar(`${buscado}::text`)} || '%' escape '\\'`,
+    );
+  }
+  const donde = condiciones.length > 0 ? `where ${condiciones.join(' and ')}` : '';
+
+  const { rows: cuenta } = await bd.query<{ n: number }>(
+    `select count(*)::int as n${DESDE_PRESTAMO} ${donde}`,
+    valores,
+  );
+  const total = cuenta[0].n;
+  const paginas = Math.max(1, Math.ceil(total / TAMANO_PAGINA));
+  const pagina = Math.min(consulta.pagina, paginas);
+
   const { rows } = await bd.query<FilaPrestamo>(
-    `${SELECT_PRESTAMO}
+    `${SELECT_PRESTAMO} ${donde}
      order by (p.fecha_devolucion is not null),
               case when p.fecha_devolucion is null then p.fecha_prevista end,
-              p.fecha_devolucion desc, p.id desc`,
+              p.fecha_devolucion desc, p.id desc
+     limit ${TAMANO_PAGINA} offset ${(pagina - 1) * TAMANO_PAGINA}`,
+    valores,
   );
-  return rows.map(aPrestamo);
+
+  const { rows: conteos } = await bd.query<{
+    activos: number;
+    vencidos: number;
+    devueltos: number;
+  }>(
+    `select count(*) filter (where fecha_devolucion is null and fecha_prevista >= $1::date)::int as activos,
+            count(*) filter (where fecha_devolucion is null and fecha_prevista < $1::date)::int as vencidos,
+            count(*) filter (where fecha_devolucion is not null)::int as devueltos
+       from prestamo`,
+    [consulta.hoy],
+  );
+  return { prestamos: rows.map(aPrestamo), total, pagina, paginas, conteos: conteos[0] };
 }
 
 export async function buscarPrestamo(bd: ConsultaBd, id: number): Promise<Prestamo | null> {

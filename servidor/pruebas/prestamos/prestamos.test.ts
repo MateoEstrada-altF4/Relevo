@@ -34,6 +34,10 @@ interface Cuerpo {
   prestamo?: PrestamoJson;
   prestamos?: PrestamoJson[];
   personas?: string[];
+  total?: number;
+  pagina?: number;
+  paginas?: number;
+  conteos?: { activos: number; vencidos: number; devueltos: number };
   error?: string;
   codigo?: string;
   conflicto?: { prestamoId: number; persona: string; registradoPor: string; creadoEn: string };
@@ -357,7 +361,11 @@ describe('/api/prestamos con la base de datos real', () => {
       const equipoId = await crearEquipo();
       const datos = cuerpoPrestamo(equipoId);
       const creado = await pedir('POST', '/api/prestamos', cookies.encargado, datos);
-      const r = await pedir('GET', '/api/prestamos', cookies.encargado);
+      const r = await pedir(
+        'GET',
+        `/api/prestamos?q=${encodeURIComponent(datos.persona)}`,
+        cookies.encargado,
+      );
       assert.equal(r.estado, 200);
       const enLista = r.cuerpo?.prestamos?.find((p) => p.id === creado.cuerpo?.prestamo?.id);
       assert.ok(enLista);
@@ -820,6 +828,160 @@ describe('/api/prestamos con la base de datos real', () => {
       const prestamo = await registrar();
       assert.equal(prestamo.observacionesDevolucion, null);
       assert.equal(prestamo.devolucionRegistradaPor, null);
+    });
+  });
+  describe('lista por estado, búsqueda y páginas', () => {
+    async function prestar(persona: string, salida: number, prevista: number) {
+      const r = await pedir(
+        'POST',
+        '/api/prestamos',
+        cookies.encargado,
+        cuerpoPrestamo(await crearEquipo(), {
+          persona,
+          fechaSalida: sumarDias(hoy(), salida),
+          fechaPrevista: sumarDias(hoy(), prevista),
+        }),
+      );
+      assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
+      return r.cuerpo?.prestamo as PrestamoJson;
+    }
+
+    const token = () => randomUUID().slice(0, 8);
+    const lista = (parametros: Record<string, string>) =>
+      pedir('GET', `/api/prestamos?${new URLSearchParams(parametros)}`, cookies.encargado);
+    const idsDe = (r: { cuerpo: Cuerpo | null }) => r.cuerpo?.prestamos?.map((p) => p.id);
+
+    // Cuatro préstamos de una misma persona (el token los aísla de los demás): uno activo, uno que
+    // vence hoy, uno vencido ayer y uno devuelto.
+    async function cuatro() {
+      const marca = token();
+      const nombre = `${PREFIJO_PERSONA} ${marca}`;
+      const activo = await prestar(nombre, 0, 3);
+      const venceHoy = await prestar(nombre, -2, 0);
+      const vencido = await prestar(nombre, -3, -1);
+      const devuelto = await prestar(nombre, -3, 5);
+      const d = await pedir('POST', `/api/prestamos/${devuelto.id}/devolucion`, cookies.encargado, {
+        fechaDevolucion: hoy(),
+      });
+      assert.equal(d.estado, 200, JSON.stringify(d.cuerpo));
+      return { marca, activo, venceHoy, vencido, devuelto };
+    }
+
+    test('cada filtro devuelve solo lo suyo; vence hoy es activo y ayer es vencido', async () => {
+      const { marca, activo, venceHoy, vencido, devuelto } = await cuatro();
+      const con = (estado: string) => lista({ estado, q: marca, hoy: hoy() });
+      assert.deepEqual(idsDe(await con('activos')), [venceHoy.id, activo.id]);
+      assert.deepEqual(idsDe(await con('vencidos')), [vencido.id]);
+      assert.deepEqual(idsDe(await con('devueltos')), [devuelto.id]);
+      // Sin filtro, los abiertos por fecha prevista y luego los devueltos.
+      const todos = await con('todos');
+      assert.deepEqual(idsDe(todos), [vencido.id, venceHoy.id, activo.id, devuelto.id]);
+      assert.equal(todos.cuerpo?.total, 4);
+    });
+
+    test('sin estado ni hoy: todos, con el hoy UTC del servidor', async () => {
+      const { marca } = await cuatro();
+      const r = await lista({ q: marca });
+      assert.equal(r.estado, 200);
+      assert.equal(r.cuerpo?.total, 4);
+      assert.equal(r.cuerpo?.pagina, 1);
+      assert.equal(r.cuerpo?.paginas, 1);
+    });
+
+    test('el hoy del cliente manda: un día después, lo que vencía hoy ya está vencido', async () => {
+      const { marca, venceHoy, vencido } = await cuatro();
+      const manana = await lista({ estado: 'vencidos', q: marca, hoy: sumarDias(hoy(), 1) });
+      assert.deepEqual(idsDe(manana), [vencido.id, venceHoy.id]);
+      // Y un día antes, lo vencido ayer apenas vence hoy.
+      const ayer = await lista({ estado: 'vencidos', q: marca, hoy: sumarDias(hoy(), -1) });
+      assert.deepEqual(idsDe(ayer), []);
+    });
+
+    test('un hoy fuera de un día de margen, mal escrito o repetido da 400', async () => {
+      for (const hoyMalo of [sumarDias(hoy(), 2), sumarDias(hoy(), -2), '2026-02-30', 'hoy']) {
+        const r = await lista({ hoy: hoyMalo });
+        assert.equal(r.estado, 400, hoyMalo);
+        assert.ok(r.cuerpo?.error);
+      }
+      const repetido = await pedir('GET', '/api/prestamos?hoy=a&hoy=b', cookies.encargado);
+      assert.equal(repetido.estado, 400);
+    });
+
+    test('un estado desconocido o una página que no es un entero positivo dan 400', async () => {
+      const casos: Record<string, string>[] = [
+        { estado: 'cerrados' },
+        { pagina: '0' },
+        { pagina: '-1' },
+        { pagina: '1.5' },
+        { pagina: 'abc' },
+        { pagina: '99999999999999999999' },
+      ];
+      for (const parametros of casos) {
+        const r = await lista(parametros);
+        assert.equal(r.estado, 400, JSON.stringify(parametros));
+        assert.ok(r.cuerpo?.error);
+      }
+    });
+
+    test('páginas de 20: total, paginas, y una página fuera de rango devuelve la última', async () => {
+      const marca = token();
+      for (let i = 0; i < 21; i++) await prestar(`${PREFIJO_PERSONA} ${marca}`, 0, 7);
+      const primera = await lista({ q: marca });
+      assert.equal(primera.cuerpo?.prestamos?.length, 20);
+      assert.equal(primera.cuerpo?.total, 21);
+      assert.equal(primera.cuerpo?.paginas, 2);
+      const segunda = await lista({ q: marca, pagina: '2' });
+      assert.equal(segunda.cuerpo?.prestamos?.length, 1);
+      assert.equal(segunda.cuerpo?.pagina, 2);
+      const lejos = await lista({ q: marca, pagina: '999' });
+      assert.equal(lejos.cuerpo?.pagina, 2);
+      assert.deepEqual(idsDe(lejos), idsDe(segunda));
+      // Sin resultados: una sola página vacía.
+      const nada = await lista({ q: `nadie-${marca}` });
+      assert.deepEqual(
+        [
+          nada.cuerpo?.total,
+          nada.cuerpo?.pagina,
+          nada.cuerpo?.paginas,
+          nada.cuerpo?.prestamos?.length,
+        ],
+        [0, 1, 1, 0],
+      );
+    });
+
+    test('los conteos son de todo el historial: no cambian con la búsqueda ni con el filtro', async () => {
+      const antes = await lista({ q: 'sin-coincidencias-' + token(), estado: 'devueltos' });
+      assert.equal(antes.cuerpo?.total, 0);
+      await cuatro();
+      const despues = await lista({ q: 'sin-coincidencias-' + token(), estado: 'devueltos' });
+      const a = antes.cuerpo?.conteos;
+      const d = despues.cuerpo?.conteos;
+      assert.ok(a && d);
+      // Cuatro préstamos nuevos: dos activos (incluye el que vence hoy), uno vencido, uno devuelto.
+      assert.deepEqual(
+        [d.activos - a.activos, d.vencidos - a.vencidos, d.devueltos - a.devueltos],
+        [2, 1, 1],
+      );
+    });
+
+    test('la búsqueda ignora mayúsculas y acentos, y encuentra por equipo y por persona', async () => {
+      const marca = token();
+      const prestamo = await prestar(`${PREFIJO_PERSONA} Pérez ${marca}`, 0, 7);
+      for (const q of [`perez ${marca}`, `PÉREZ ${marca.toUpperCase()}`, `pérez ${marca}`]) {
+        assert.deepEqual(idsDe(await lista({ q })), [prestamo.id], q);
+      }
+      const porEquipo = await lista({ q: `LAPTOP ${prestamo.equipo.numero}` });
+      assert.deepEqual(idsDe(porEquipo), [prestamo.id]);
+    });
+
+    test('% _ y \\ en la búsqueda se toman como texto, no como comodines', async () => {
+      const marca = token();
+      await prestar(`${PREFIJO_PERSONA} ${marca}`, 0, 7);
+      for (const q of [`%${marca}`, `_${marca.slice(1)}`, `\\${marca}`, '%']) {
+        const r = await lista({ q });
+        assert.equal(r.estado, 200, q);
+        assert.equal(r.cuerpo?.total, 0, q);
+      }
     });
   });
 });
