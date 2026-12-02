@@ -1,4 +1,4 @@
-import { fechaCorta, nombreDe } from './formato.ts';
+import { fechaCorta } from './formato.ts';
 
 // Un préstamo tal como lo devuelve el servidor (/api/prestamos). Las fechas son de día:
 // "AAAA-MM-DD", sin hora ni zona.
@@ -9,6 +9,9 @@ export interface Prestamo {
   fechaSalida: string;
   fechaPrevista: string;
   fechaDevolucion: string | null;
+  // Cómo volvió el equipo y quién registró la devolución; null mientras esté abierto.
+  observacionesDevolucion: string | null;
+  devolucionRegistradaPor: string | null;
   nota: string | null;
   registradoPor: string;
   creadoEn: string;
@@ -69,18 +72,74 @@ export function textoEstado(estado: EstadoPrestamo): string {
   }
 }
 
-// Para buscar sin que importen mayúsculas ni acentos: "Pérez" y "perez" coinciden.
-function simple(texto: string): string {
-  return texto
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase()
-    .trim();
+// Una página de la lista de préstamos (GET /api/prestamos). `total` cuenta lo que cumple el filtro
+// y la búsqueda en todas las páginas; `conteos` es de todo el historial, para rotular los filtros.
+export interface PaginaPrestamos {
+  prestamos: Prestamo[];
+  total: number;
+  pagina: number;
+  paginas: number;
+  conteos: { activos: number; vencidos: number; devueltos: number };
 }
 
-// ¿El préstamo coincide con lo que se escribió en el buscador (equipo o persona)?
-export function coincide(prestamo: Prestamo, busqueda: string): boolean {
-  return simple(`${nombreDe(prestamo.equipo)} ${prestamo.persona}`).includes(simple(busqueda));
+export const FILTROS = ['todos', 'activos', 'vencidos', 'devueltos'] as const;
+export type FiltroEstado = (typeof FILTROS)[number];
+
+// Lo que la persona eligió ver en la lista: vive en la dirección de la página (?estado=…&q=…
+// &pagina=…), así que recargar o volver atrás conserva la vista.
+export interface VistaLista {
+  estado: FiltroEstado;
+  q: string;
+  pagina: number;
+}
+
+const esFiltro = (valor: string | null): valor is FiltroEstado =>
+  FILTROS.some((filtro) => filtro === valor);
+
+// Lee la vista de la dirección. Lo que venga mal escrito (un estado que no existe, una página que
+// no es un entero positivo) vuelve al valor por defecto: la dirección la puede escribir cualquiera.
+export function vistaDesdeUrl(params: URLSearchParams): VistaLista {
+  const estado = params.get('estado');
+  const pagina = params.get('pagina') ?? '';
+  return {
+    estado: esFiltro(estado) ? estado : 'todos',
+    q: params.get('q') ?? '',
+    pagina: /^[1-9]\d{0,8}$/.test(pagina) ? Number(pagina) : 1,
+  };
+}
+
+// Los parámetros que escriben una vista; lo que está por defecto no se escribe.
+export function parametrosDeVista(vista: VistaLista): URLSearchParams {
+  const params = new URLSearchParams();
+  if (vista.estado !== 'todos') params.set('estado', vista.estado);
+  const q = vista.q.trim();
+  if (q !== '') params.set('q', q);
+  if (vista.pagina > 1) params.set('pagina', String(vista.pagina));
+  return params;
+}
+
+// La petición de la lista. Lleva SIEMPRE la fecha de hoy de quien mira: de ella depende qué está
+// vencido, y el servidor puede estar en otro día (ver hoyLocal).
+export function urlConsulta(vista: VistaLista, hoy: string): string {
+  const params = parametrosDeVista(vista);
+  params.set('hoy', hoy);
+  return `/api/prestamos?${params}`;
+}
+
+// Una marca que otra pantalla deja en `location.state` al navegar (por ejemplo, "eliminado"
+// con el comprobante). `presente` dice si la clave venía, aunque su valor no sea el esperado:
+// de todos modos hay que borrarla del historial. `valor` es null si no venía o si no tiene la
+// forma pedida por `valido`.
+export function leerMarca<T>(
+  estado: unknown,
+  clave: string,
+  valido: (valor: unknown) => valor is T,
+): { presente: boolean; valor: T | null } {
+  if (typeof estado !== 'object' || estado === null || !(clave in estado)) {
+    return { presente: false, valor: null };
+  }
+  const crudo = (estado as Record<string, unknown>)[clave];
+  return { presente: true, valor: valido(crudo) ? crudo : null };
 }
 
 // La dirección de un préstamo en la API. Leer y corregir la usan; el id va codificado porque

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { pedir } from './api.ts';
 import Comprobante from './components/Comprobante.tsx';
 import { Alerta, Boton, ErrorConReintento, Titulo } from './components/Controles.tsx';
@@ -13,6 +13,9 @@ import { dosCifras, fechaCorta, mayusculaInicial, nombreDe } from './formato.ts'
 import { comprobante, estadoDe, hoyLocal, textoEstado, urlPrestamo } from './prestamos.ts';
 import type { CorreccionPrestamo, Prestamo } from './prestamos.ts';
 import { useCarga } from './useCarga.ts';
+import { useMarcaDeNavegacion } from './useMarcaDeNavegacion.ts';
+
+const esVerdadero = (valor: unknown): valor is true => valor === true;
 
 function leerPrestamo(id: string, signal: AbortSignal) {
   return pedir<{ prestamo: Prestamo }>(urlPrestamo(id), { signal });
@@ -33,16 +36,10 @@ export default function DetallePrestamo() {
 }
 
 function Detalle({ id }: { id: string }) {
-  const ubicacion = useLocation();
   const navegar = useNavigate();
-  const conMarca = (ubicacion.state as { registrado?: boolean } | null)?.registrado === true;
-  // La marca se copia a un estado propio y se borra enseguida del historial: el navegador
-  // guarda el "state" de cada entrada y lo devuelve al recargar o al volver atrás, y entonces
-  // la confirmación saldría otra vez. Así solo se ve justo después de registrar.
-  const [recienRegistrado, setRecienRegistrado] = useState(conMarca);
-  useEffect(() => {
-    if (conMarca) void navegar(ubicacion.pathname, { replace: true, state: null });
-  }, [conMarca, navegar, ubicacion.pathname]);
+  // Justo después de registrar llega la marca "registrado": se ve la confirmación una sola vez.
+  const [registrado, descartarRegistrado] = useMarcaDeNavegacion('registrado', esVerdadero);
+  const recienRegistrado = registrado === true;
   const leer = useCallback((signal: AbortSignal) => leerPrestamo(id, signal), [id]);
   const { carga, recargar, poner } = useCarga(leer);
   const [corrigiendo, setCorrigiendo] = useState(false);
@@ -116,7 +113,7 @@ function Detalle({ id }: { id: string }) {
   const abierto = prestamo.fechaDevolucion === null;
 
   if (recienRegistrado) {
-    return <Confirmacion prestamo={prestamo} alVer={() => setRecienRegistrado(false)} />;
+    return <Confirmacion prestamo={prestamo} alVer={descartarRegistrado} />;
   }
 
   return (

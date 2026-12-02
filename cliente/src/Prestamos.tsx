@@ -1,31 +1,60 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import Buscador from './components/Buscador.tsx';
 import { Boton, ErrorConReintento, Titulo } from './components/Controles.tsx';
 import { Celda, Tabla } from './components/Tabla.tsx';
 import { Icono } from './components/Iconos.tsx';
 import PildoraPrestamo from './components/PildoraPrestamo.tsx';
 import { fechaCorta, nombreDe } from './formato.ts';
-import { coincide, estadoDe, hoyLocal } from './prestamos.ts';
+import { estadoDe, hoyLocal, parametrosDeVista, vistaDesdeUrl } from './prestamos.ts';
+import { useMarcaDeNavegacion } from './useMarcaDeNavegacion.ts';
 import { usePrestamos } from './usePrestamos.ts';
+
+const esTexto = (valor: unknown): valor is string => typeof valor === 'string';
+
+// Cuánto espera el buscador después de la última tecla antes de pedir (no una petición por tecla).
+const ESPERA_BUSQUEDA_MS = 300;
 
 // Lista de préstamos (boceto 10/20): primero los abiertos, del que vence antes al que vence
 // después, y luego los devueltos (el orden lo da el servidor). El estado se calcula con la
 // fecha local de quien mira. Los filtros Activos / Vencidos / Devueltos llegan con el Issue #11.
 export default function Prestamos() {
-  const { carga, prestamos, recargar } = usePrestamos();
-  const [busqueda, setBusqueda] = useState('');
+  const [params, setParams] = useSearchParams();
+  const vista = vistaDesdeUrl(params);
+  const { carga, recargar } = usePrestamos(vista);
   const navegar = useNavigate();
-  const ubicacion = useLocation();
-  // Al volver de eliminar un préstamo llega "eliminado" (comprobante y equipo). Se copia a un
-  // estado propio y se borra enseguida del historial, para que al recargar no salga otra vez.
-  const marca = (ubicacion.state as { eliminado?: string } | null)?.eliminado;
-  const [eliminado, setEliminado] = useState(typeof marca === 'string' ? marca : null);
+  // Al volver de eliminar un préstamo llega "eliminado" (comprobante y equipo).
+  const [eliminado, descartarEliminado] = useMarcaDeNavegacion('eliminado', esTexto);
+
+  // Lo que se escribe en el buscador pasa a la dirección tras una pausa corta (siempre desde la
+  // página 1). El texto se guarda aparte: la dirección lo recorta, y escribir "ana " con el
+  // espacio final no debe perderlo. Si la dirección cambia por fuera (atrás, adelante), el texto
+  // la sigue.
+  const [escrito, setEscrito] = useState(vista.q);
   useEffect(() => {
-    if (marca !== undefined) void navegar(ubicacion.pathname, { replace: true, state: null });
-  }, [marca, navegar, ubicacion.pathname]);
+    const espera = setTimeout(() => {
+      setParams(
+        (previo) => {
+          const actual = vistaDesdeUrl(previo);
+          const q = escrito.trim();
+          return q === actual.q ? previo : parametrosDeVista({ ...actual, q, pagina: 1 });
+        },
+        { replace: true },
+      );
+    }, ESPERA_BUSQUEDA_MS);
+    return () => clearTimeout(espera);
+  }, [escrito, setParams]);
+  // Ajuste durante el render (lo que React recomienda en vez de un efecto): cuando la dirección
+  // trae otra búsqueda, el texto la sigue.
+  const [qVista, setQVista] = useState(vista.q);
+  if (qVista !== vista.q) {
+    setQVista(vista.q);
+    setEscrito((actual) => (actual.trim() === vista.q ? actual : vista.q));
+  }
+
   const hoy = hoyLocal();
-  const visibles = prestamos.filter((prestamo) => coincide(prestamo, busqueda));
+  const pagina = carga.estado === 'listo' ? carga.datos : null;
+  const visibles = pagina?.prestamos ?? [];
 
   return (
     <>
@@ -49,7 +78,7 @@ export default function Prestamos() {
           <span className="flex-1">
             Préstamo {eliminado} eliminado. El equipo quedó disponible.
           </span>
-          <Boton variante="texto" onClick={() => setEliminado(null)}>
+          <Boton variante="texto" onClick={descartarEliminado}>
             Cerrar
           </Boton>
         </p>
@@ -63,13 +92,13 @@ export default function Prestamos() {
 
       {carga.estado === 'listo' && (
         <>
-          <Buscador valor={busqueda} alCambiar={setBusqueda} texto="Buscar equipo o persona" />
+          <Buscador valor={escrito} alCambiar={setEscrito} texto="Buscar equipo o persona" />
 
           {visibles.length === 0 ? (
             <p className="m-0 rounded-[10px] border border-rl-linea bg-white px-5 py-6 text-rl-suave">
-              {prestamos.length === 0
+              {vista.q === '' && vista.estado === 'todos'
                 ? 'Todavía no hay préstamos. Registra el primero con «Registrar préstamo».'
-                : `Sin resultados para “${busqueda.trim()}”`}
+                : `Sin resultados para “${vista.q}”`}
             </p>
           ) : (
             <Tabla

@@ -1,18 +1,21 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
-  coincide,
   comprobante,
   diasEntre,
   estadoDe,
   fechasIniciales,
   haceCuanto,
   leerConflicto,
+  leerMarca,
   hoyLocal,
   listaVieja,
   sumarDias,
+  parametrosDeVista,
   textoEstado,
+  urlConsulta,
   urlPrestamo,
+  vistaDesdeUrl,
   ventanaSalida,
 } from '../src/prestamos.ts';
 import type { Prestamo } from '../src/prestamos.ts';
@@ -28,6 +31,8 @@ function prestamo(cambios: Partial<Prestamo> = {}): Prestamo {
     fechaSalida: '2026-12-06',
     fechaPrevista: '2026-12-13',
     fechaDevolucion: null,
+    observacionesDevolucion: null,
+    devolucionRegistradaPor: null,
     nota: null,
     registradoPor: 'Carlos Méndez',
     creadoEn: '2026-12-06T15:00:00.000Z',
@@ -80,15 +85,7 @@ describe('estado de un préstamo', () => {
   });
 });
 
-describe('búsqueda y comprobante', () => {
-  test('busca por equipo o por persona, sin mayúsculas ni acentos', () => {
-    const p = prestamo();
-    assert.ok(coincide(p, 'laptop 09'));
-    assert.ok(coincide(p, 'ANA PEREZ'));
-    assert.ok(coincide(p, '  '));
-    assert.ok(!coincide(p, 'monitor'));
-  });
-
+describe('comprobante', () => {
   test('el comprobante tiene cuatro cifras, o puntos mientras no hay número', () => {
     assert.equal(comprobante(148), 'PR-0148');
     assert.equal(comprobante(12345), 'PR-12345');
@@ -163,5 +160,75 @@ describe('conflicto al registrar', () => {
     assert.equal(listaVieja(500, { error: 'No se pudo completar la operación' }), false);
     assert.equal(listaVieja(400, 'texto'), false);
     assert.equal(listaVieja(400, null), false);
+  });
+});
+
+describe('la vista de la lista en la dirección', () => {
+  const leer = (texto: string) => vistaDesdeUrl(new URLSearchParams(texto));
+
+  test('sin parámetros: todos, sin búsqueda, página 1', () => {
+    assert.deepEqual(leer(''), { estado: 'todos', q: '', pagina: 1 });
+  });
+
+  test('lee el estado, la búsqueda y la página', () => {
+    assert.deepEqual(leer('estado=vencidos&q=ana%20p%C3%A9rez&pagina=3'), {
+      estado: 'vencidos',
+      q: 'ana pérez',
+      pagina: 3,
+    });
+  });
+
+  test('un estado desconocido o una página que no es un entero positivo vuelven al valor por defecto', () => {
+    assert.equal(leer('estado=cerrados').estado, 'todos');
+    for (const pagina of ['0', '-2', '1.5', 'abc', '', '99999999999999999999']) {
+      assert.equal(leer(`pagina=${pagina}`).pagina, 1, pagina);
+    }
+  });
+
+  test('parametrosDeVista omite lo que está por defecto', () => {
+    assert.equal(parametrosDeVista({ estado: 'todos', q: '', pagina: 1 }).toString(), '');
+    assert.equal(
+      parametrosDeVista({ estado: 'devueltos', q: '', pagina: 2 }).toString(),
+      'estado=devueltos&pagina=2',
+    );
+    assert.equal(parametrosDeVista({ estado: 'todos', q: '  ', pagina: 1 }).toString(), '');
+  });
+
+  test('urlConsulta siempre lleva hoy y escapa la búsqueda', () => {
+    assert.equal(
+      urlConsulta({ estado: 'todos', q: '', pagina: 1 }, '2026-12-10'),
+      '/api/prestamos?hoy=2026-12-10',
+    );
+    const url = urlConsulta({ estado: 'vencidos', q: 'a&b=ñ', pagina: 2 }, '2026-12-10');
+    const params = new URL(url, 'http://x').searchParams;
+    assert.equal(new URL(url, 'http://x').pathname, '/api/prestamos');
+    assert.equal(params.get('estado'), 'vencidos');
+    assert.equal(params.get('q'), 'a&b=ñ');
+    assert.equal(params.get('pagina'), '2');
+    assert.equal(params.get('hoy'), '2026-12-10');
+  });
+});
+
+describe('las marcas de navegación', () => {
+  const esTexto = (valor: unknown): valor is string => typeof valor === 'string';
+
+  test('una marca válida se lee y se avisa que hay que borrarla del historial', () => {
+    assert.deepEqual(leerMarca({ eliminado: 'PR-0012' }, 'eliminado', esTexto), {
+      presente: true,
+      valor: 'PR-0012',
+    });
+  });
+
+  test('una marca con otra forma se ignora pero igual se borra del historial', () => {
+    assert.deepEqual(leerMarca({ eliminado: 7 }, 'eliminado', esTexto), {
+      presente: true,
+      valor: null,
+    });
+  });
+
+  test('sin marca, sin estado o con estado de otra forma no hay nada que leer ni que borrar', () => {
+    for (const estado of [null, undefined, 'texto', 5, {}, { otra: 'x' }]) {
+      assert.deepEqual(leerMarca(estado, 'eliminado', esTexto), { presente: false, valor: null });
+    }
   });
 });
