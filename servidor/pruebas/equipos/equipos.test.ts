@@ -142,6 +142,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
         ['PATCH', '/api/equipos/1'],
         ['DELETE', '/api/equipos/1'],
         ['POST', '/api/equipos/1/baja'],
+        ['POST', '/api/equipos/1/mantenimiento/envio'],
       ] as const) {
         const r = await pedir(metodo, ruta, undefined, metodo === 'GET' ? undefined : {});
         assert.equal(r.estado, 401, `${metodo} ${ruta}`);
@@ -580,6 +581,97 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
         motivo: 'x',
       });
       assert.equal(r.estado, 404);
+    });
+  });
+
+  describe('enviar a mantenimiento', () => {
+    const enviar = (id: number | string, cookie?: string) =>
+      pedir('POST', `/api/equipos/${id}/mantenimiento/envio`, cookie, {});
+    const estadoDe = async (id: number) =>
+      (await pool.query(`select estado from equipo where id = $1`, [id])).rows[0].estado as string;
+
+    test('un equipo disponible pasa a en_mantenimiento y sus fechas no cambian', async () => {
+      const id = await crear({
+        ultimoMantenimiento: '2026-01-10',
+        proximoMantenimiento: '2026-07-10',
+      });
+      const r = await enviar(id, cookies.administrador);
+      assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
+      assert.equal(r.cuerpo?.equipo?.estado, 'en_mantenimiento');
+      assert.equal(r.cuerpo?.equipo?.ultimoMantenimiento, '2026-01-10');
+      assert.equal(r.cuerpo?.equipo?.proximoMantenimiento, '2026-07-10');
+      assert.equal(await estadoDe(id), 'en_mantenimiento');
+    });
+
+    test('el encargado también puede; el usuario recibe 403 y sin sesión 401', async () => {
+      const id = await crear();
+      assert.equal((await enviar(id, cookies.usuario)).estado, 403);
+      assert.equal((await enviar(id)).estado, 401);
+      assert.equal(await estadoDe(id), 'disponible');
+      assert.equal((await enviar(id, cookies.encargado)).estado, 200);
+      assert.equal(await estadoDe(id), 'en_mantenimiento');
+    });
+
+    test('un equipo prestado da 409 y sigue prestado', async () => {
+      const id = await crear();
+      await prestar(id, true);
+      const r = await enviar(id, cookies.administrador);
+      assert.equal(r.estado, 409);
+      assert.equal(
+        r.cuerpo?.error,
+        'El equipo tiene un préstamo abierto. Registra la devolución primero',
+      );
+      assert.equal(await estadoDe(id), 'prestado');
+    });
+
+    test('un equipo de baja da 409', async () => {
+      const id = await crear();
+      await pedir('POST', `/api/equipos/${id}/baja`, cookies.administrador, { motivo: 'Obsoleto' });
+      const r = await enviar(id, cookies.administrador);
+      assert.equal(r.estado, 409);
+      assert.equal(r.cuerpo?.error, 'El equipo está de baja y ya no se puede cambiar');
+      assert.equal(await estadoDe(id), 'de_baja');
+    });
+
+    test('un equipo que ya está en mantenimiento da 409', async () => {
+      const id = await crear();
+      assert.equal((await enviar(id, cookies.administrador)).estado, 200);
+      const otra = await enviar(id, cookies.administrador);
+      assert.equal(otra.estado, 409);
+      assert.equal(otra.cuerpo?.error, 'El equipo ya está en mantenimiento');
+    });
+
+    test('un equipo inexistente o un id inválido dan 404', async () => {
+      assert.equal((await enviar(999999999, cookies.administrador)).estado, 404);
+      assert.equal((await enviar('abc', cookies.administrador)).estado, 404);
+    });
+
+    test('dos envíos a la vez: uno da 200 y el otro 409', async () => {
+      for (let ronda = 0; ronda < 5; ronda++) {
+        const id = await crear();
+        const resultados = await Promise.all([
+          enviar(id, cookies.administrador),
+          enviar(id, cookies.encargado),
+        ]);
+        assert.deepEqual(resultados.map((r) => r.estado).sort(), [200, 409]);
+        assert.equal(await estadoDe(id), 'en_mantenimiento');
+      }
+    });
+
+    test('un equipo en mantenimiento no se puede prestar', async () => {
+      const id = await crear();
+      await enviar(id, cookies.administrador);
+      const r = await pedir('POST', '/api/prestamos', cookies.encargado, {
+        equipoId: id,
+        persona: 'Persona prueba equipos mantenimiento',
+        fechaSalida: new Date().toISOString().slice(0, 10),
+        fechaPrevista: new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10),
+      });
+      assert.equal(r.estado, 409);
+      assert.equal(await estadoDe(id), 'en_mantenimiento');
+      await pool.query(
+        `delete from persona where nombre like 'Persona prueba equipos mantenimiento'`,
+      );
     });
   });
 });

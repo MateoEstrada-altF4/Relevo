@@ -258,6 +258,35 @@ export async function eliminarEquipo(
   }
 }
 
+export type ResultadoEnvio =
+  { equipo: Equipo } | { problema: 'no-existe' | 'de-baja' | 'prestado' | 'en-mantenimiento' };
+
+// Manda un equipo DISPONIBLE a mantenimiento: desde ese momento no se puede prestar. Una sola
+// sentencia con la condición en el `where`: si dos envíos llegan a la vez, el segundo espera el
+// bloqueo de la fila, ya no la encuentra disponible y responde "en-mantenimiento". Un equipo
+// prestado no se manda (primero se devuelve) ni uno de baja. Las fechas de último y próximo
+// mantenimiento no cambian: esas las mueve registrar el mantenimiento hecho.
+export async function enviarAMantenimiento(bd: ConsultaBd, id: number): Promise<ResultadoEnvio> {
+  const { rowCount } = await bd.query(
+    `update equipo set estado = 'en_mantenimiento', actualizado_en = now()
+      where id = $1 and estado = 'disponible'`,
+    [id],
+  );
+  const equipo = await buscarEquipo(bd, id);
+  if (!equipo) return { problema: 'no-existe' };
+  if (rowCount === 0) {
+    const problemas = {
+      prestado: 'prestado',
+      de_baja: 'de-baja',
+      en_mantenimiento: 'en-mantenimiento',
+    } as const;
+    // "disponible" no puede llegar aquí con rowCount 0, salvo que cambiara entre las dos consultas:
+    // se trata como el equipo que ya estaba en mantenimiento.
+    return { problema: problemas[equipo.estado as keyof typeof problemas] ?? 'en-mantenimiento' };
+  }
+  return { equipo };
+}
+
 export type ResultadoBaja = { equipo: Equipo } | { problema: 'no-existe' | 'de-baja' | 'prestado' };
 
 // Retira el equipo del inventario conservando sus registros. Si tiene un préstamo abierto
