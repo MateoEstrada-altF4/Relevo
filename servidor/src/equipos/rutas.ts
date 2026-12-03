@@ -9,6 +9,7 @@ import {
   crearEquipo,
   darDeBajaEquipo,
   eliminarEquipo,
+  enviarAMantenimiento,
   listarEquipos,
   listarTipos,
 } from './datos.ts';
@@ -133,6 +134,25 @@ export function crearRutasEquipos({ bd }: { bd: ConsultaBd }): Router {
       res.status(409).json({
         error: 'El equipo tiene un préstamo abierto. Registra la devolución antes de darlo de baja',
       });
+    }
+  });
+
+  // Mandar un equipo a mantenimiento es del día a día del encargado (igual que consultar), no un
+  // cambio del inventario: lo pueden hacer el encargado y el administrador.
+  router.post('/:id/mantenimiento/envio', consulta, conIdEquipo, async (_req, res) => {
+    const resultado = await enviarAMantenimiento(bd, idDe(res));
+    if ('equipo' in resultado) {
+      res.json({ equipo: resultado.equipo });
+    } else if (resultado.problema === 'no-existe') {
+      res.status(404).json(NO_EXISTE);
+    } else if (resultado.problema === 'de-baja') {
+      res.status(409).json(DE_BAJA);
+    } else if (resultado.problema === 'prestado') {
+      res.status(409).json({
+        error: 'El equipo tiene un préstamo abierto. Registra la devolución primero',
+      });
+    } else {
+      res.status(409).json({ error: 'El equipo ya está en mantenimiento' });
     }
   });
 
