@@ -1,0 +1,285 @@
+import assert from 'node:assert/strict';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { after, before, describe, test } from 'node:test';
+import type pg from 'pg';
+import type { Rol } from '../../src/auth/usuarios.ts';
+import { crearApp } from '../../src/app.ts';
+import { crearPool } from '../../src/bd.ts';
+import { revisar } from '../../src/revision/revisar.ts';
+import { borrarUsuariosDePrueba, crearUsuarioDePrueba } from '../ayudas.ts';
+import { crearAyudasRevision } from '../ayudasRevision.ts';
+
+const ETIQUETA = 'avisos';
+const LIMITE_ALTO = { maximo: 1000, ventanaMs: 60_000 };
+// Los equipos y las personas de prueba llevan estos prefijos para poder borrarlos.
+const PREFIJO_SERIE = 'prueba-avisos-';
+const PREFIJO_PERSONA = 'Persona prueba avisos ';
+
+interface AvisoDeLista {
+  id: number;
+  tipo: string;
+  fechaReferencia: string;
+  diasDeRetraso: number;
+  equipo: { id: number; tipo: string; numero: number };
+  prestamo: { id: number; persona: string } | null;
+}
+
+interface Cuerpo {
+  avisos?: AvisoDeLista[];
+  total?: number;
+  ultimaRevision?: { iniciadoEn: string; estado: string; avisosCreados: number } | null;
+  ejecucion?: {
+    prestamosVencidos: number;
+    mantenimientosPendientes: number;
+    avisosCreados: number;
+  };
+  error?: string;
+}
+
+// La base se comparte con otras pruebas y con datos de desarrollo: aquí solo se miran las filas
+// propias (los avisos de los equipos que crea cada prueba).
+describe('/api/avisos con la base de datos real', () => {
+  let pool: pg.Pool;
+  let servidor: Server;
+  let url: string;
+  let datos: Awaited<ReturnType<typeof crearAyudasRevision>>;
+  let usuarioId: number;
+  const cookies = {} as Record<Rol, string>;
+  const ejecuciones: number[] = [];
+
+  before(async () => {
+    pool = crearPool();
+    const app = crearApp({ pool, limiteLogin: LIMITE_ALTO });
+    await new Promise<void>((resolve) => {
+      servidor = app.listen(0, () => {
+        url = `http://localhost:${(servidor.address() as AddressInfo).port}`;
+        resolve();
+      });
+    });
+    for (const rol of ['administrador', 'encargado', 'usuario'] as const) {
+      const cuenta = await crearUsuarioDePrueba(pool, ETIQUETA, { rol });
+      if (rol === 'encargado') usuarioId = cuenta.id;
+      cookies[rol] = await iniciarSesion(cuenta.email, cuenta.password);
+    }
+    datos = await crearAyudasRevision(pool, usuarioId, {
+      serie: PREFIJO_SERIE,
+      persona: PREFIJO_PERSONA,
+    });
+  });
+
+  after(async () => {
+    servidor.close();
+    await pool.query(`delete from prestamo where id = any($1::int[])`, [datos.prestamos]);
+    await pool.query(`delete from equipo where numero_serie like '${PREFIJO_SERIE}%'`);
+    // Las corridas que dejaron avisos de otras pruebas se quedan: la base no deja borrarlas.
+    await pool.query(
+      `delete from ejecucion_revision e
+        where e.id = any($1::int[])
+          and not exists (select 1 from aviso a where a.ejecucion_id = e.id)`,
+      [ejecuciones],
+    );
+    await pool.query(`delete from persona where nombre like '${PREFIJO_PERSONA}%'`);
+    await borrarUsuariosDePrueba(pool, ETIQUETA);
+    await pool.end();
+  });
+
+  async function iniciarSesion(email: string, password: string): Promise<string> {
+    const r = await fetch(`${url}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    assert.equal(r.status, 200);
+    return (r.headers.getSetCookie()[0] ?? '').split(';')[0];
+  }
+
+  async function pedir(metodo: string, ruta: string, cookie?: string) {
+    const r = await fetch(`${url}${ruta}`, {
+      method: metodo,
+      headers: cookie ? { cookie } : {},
+    });
+    const texto = await r.text();
+    return { estado: r.status, cuerpo: (texto ? JSON.parse(texto) : null) as Cuerpo | null };
+  }
+
+  async function correr() {
+    const resultado = await revisar(pool);
+    ejecuciones.push(resultado.ejecucionId);
+    return resultado;
+  }
+
+  // Los avisos de la lista (vista por el administrador) que son de este equipo.
+  async function enLista(equipoId: number): Promise<AvisoDeLista[]> {
+    const r = await pedir('GET', '/api/avisos', cookies.administrador);
+    assert.equal(r.estado, 200);
+    return (r.cuerpo?.avisos ?? []).filter((a) => a.equipo.id === equipoId);
+  }
+
+  // Cuántos avisos tiene guardados un equipo (resueltos o no), sin pasar por la lista.
+  async function guardados(columna: 'prestamo_id' | 'equipo_id', id: number): Promise<number> {
+    const { rows } = await pool.query<{ n: number }>(
+      `select count(*)::int as n from aviso where ${columna} = $1 and resuelto_en is null`,
+      [id],
+    );
+    return rows[0].n;
+  }
+
+  describe('permisos por rol', () => {
+    test('sin sesión todas las rutas responden 401', async () => {
+      assert.equal((await pedir('GET', '/api/avisos')).estado, 401);
+      assert.equal((await pedir('POST', '/api/avisos/revision')).estado, 401);
+    });
+
+    test('el usuario no ve los avisos: 403', async () => {
+      assert.equal((await pedir('GET', '/api/avisos', cookies.usuario)).estado, 403);
+      assert.equal((await pedir('POST', '/api/avisos/revision', cookies.usuario)).estado, 403);
+    });
+
+    test('el encargado los ve (200) pero no ejecuta la revisión (403)', async () => {
+      assert.equal((await pedir('GET', '/api/avisos', cookies.encargado)).estado, 200);
+      assert.equal((await pedir('POST', '/api/avisos/revision', cookies.encargado)).estado, 403);
+    });
+
+    test('el administrador los ve y ejecuta la revisión', async () => {
+      assert.equal((await pedir('GET', '/api/avisos', cookies.administrador)).estado, 200);
+      assert.equal(
+        (await pedir('POST', '/api/avisos/revision', cookies.administrador)).estado,
+        200,
+      );
+    });
+  });
+
+  describe('la lista', () => {
+    test('un préstamo vencido sale con su equipo, la persona y los días de retraso', async () => {
+      const { equipoId, prestamoId } = await datos.prestamoVencido(3);
+      await correr();
+
+      const [aviso] = await enLista(equipoId);
+
+      assert.equal(aviso.tipo, 'prestamo_vencido');
+      assert.equal(aviso.fechaReferencia, await datos.dia(-3));
+      assert.equal(aviso.diasDeRetraso, 3);
+      assert.equal(aviso.equipo.tipo, 'laptop');
+      assert.equal(typeof aviso.equipo.numero, 'number');
+      assert.equal(aviso.prestamo?.id, prestamoId);
+      assert.match(aviso.prestamo?.persona ?? '', new RegExp(PREFIJO_PERSONA));
+    });
+
+    test('un mantenimiento pendiente sale sin préstamo y con sus días de retraso', async () => {
+      const equipoId = await datos.nuevoEquipo({ proximo: await datos.dia(-2) });
+      await correr();
+
+      const [aviso] = await enLista(equipoId);
+
+      assert.equal(aviso.tipo, 'mantenimiento_pendiente');
+      assert.equal(aviso.fechaReferencia, await datos.dia(-2));
+      assert.equal(aviso.diasDeRetraso, 2);
+      assert.equal(aviso.prestamo, null);
+    });
+
+    test('el más atrasado va primero', async () => {
+      const viejo = await datos.prestamoVencido(9);
+      const reciente = await datos.prestamoVencido(3);
+      await correr();
+
+      const r = await pedir('GET', '/api/avisos', cookies.encargado);
+      const orden = (r.cuerpo?.avisos ?? []).map((a) => a.equipo.id);
+
+      assert.ok(orden.indexOf(viejo.equipoId) >= 0);
+      assert.ok(orden.indexOf(viejo.equipoId) < orden.indexOf(reciente.equipoId));
+    });
+
+    test('el total es la cantidad de avisos y viaja la última revisión', async () => {
+      await datos.prestamoVencido();
+      await correr();
+
+      const { cuerpo } = await pedir('GET', '/api/avisos', cookies.encargado);
+
+      assert.equal(cuerpo?.total, cuerpo?.avisos?.length);
+      // Otra prueba puede haber hecho una corrida después: solo se mira su forma.
+      assert.ok(cuerpo?.ultimaRevision);
+      assert.ok(['en_curso', 'correcta', 'fallida'].includes(cuerpo.ultimaRevision.estado));
+      assert.ok(!Number.isNaN(Date.parse(cuerpo.ultimaRevision.iniciadoEn)));
+      assert.equal(typeof cuerpo.ultimaRevision.avisosCreados, 'number');
+    });
+
+    // Los avisos siguen guardados (resuelto_en vacío, eso es del #15) pero el problema ya no es
+    // real: la lista no los muestra.
+    test('un préstamo devuelto deja de aparecer', async () => {
+      const { equipoId, prestamoId } = await datos.prestamoVencido();
+      await correr();
+      assert.equal((await enLista(equipoId)).length, 1);
+
+      await pool.query(
+        `update prestamo set fecha_devolucion = $2::date, devolucion_registrada_por = $3
+          where id = $1`,
+        [prestamoId, await datos.dia(-1), usuarioId],
+      );
+
+      assert.equal((await enLista(equipoId)).length, 0);
+      assert.equal(await guardados('prestamo_id', prestamoId), 1);
+    });
+
+    test('un préstamo cuya fecha prevista se corrigió a futuro deja de aparecer', async () => {
+      const { equipoId, prestamoId } = await datos.prestamoVencido();
+      await correr();
+
+      await pool.query(`update prestamo set fecha_prevista = $2::date where id = $1`, [
+        prestamoId,
+        await datos.dia(5),
+      ]);
+
+      assert.equal((await enLista(equipoId)).length, 0);
+      assert.equal(await guardados('prestamo_id', prestamoId), 1);
+    });
+
+    test('un mantenimiento que se movió al futuro deja de aparecer', async () => {
+      const equipoId = await datos.nuevoEquipo({ proximo: await datos.dia(-2) });
+      await correr();
+      assert.equal((await enLista(equipoId)).length, 1);
+
+      await pool.query(`update equipo set proximo_mantenimiento = $2::date where id = $1`, [
+        equipoId,
+        await datos.dia(30),
+      ]);
+
+      assert.equal((await enLista(equipoId)).length, 0);
+      assert.equal(await guardados('equipo_id', equipoId), 1);
+    });
+
+    test('un equipo que pasó a mantenimiento o a baja deja de aparecer', async () => {
+      const enServicio = await datos.nuevoEquipo({ proximo: await datos.dia(-2) });
+      const deBaja = await datos.nuevoEquipo({ proximo: await datos.dia(-2) });
+      await correr();
+
+      await pool.query(`update equipo set estado = 'en_mantenimiento' where id = $1`, [enServicio]);
+      await pool.query(
+        `update equipo set estado = 'de_baja', dado_de_baja_en = now() where id = $1`,
+        [deBaja],
+      );
+
+      assert.equal((await enLista(enServicio)).length, 0);
+      assert.equal((await enLista(deBaja)).length, 0);
+    });
+  });
+
+  describe('revisar a mano', () => {
+    test('el administrador la ejecuta y repetirla no duplica', async () => {
+      const { equipoId, prestamoId } = await datos.prestamoVencido();
+
+      const primera = await pedir('POST', '/api/avisos/revision', cookies.administrador);
+      const segunda = await pedir('POST', '/api/avisos/revision', cookies.administrador);
+
+      assert.equal(primera.estado, 200);
+      const { prestamosVencidos, mantenimientosPendientes, avisosCreados } =
+        primera.cuerpo?.ejecucion ?? {};
+      assert.equal(typeof prestamosVencidos, 'number');
+      assert.equal(typeof mantenimientosPendientes, 'number');
+      assert.equal(typeof avisosCreados, 'number');
+      assert.equal(segunda.estado, 200);
+      assert.equal(await guardados('prestamo_id', prestamoId), 1);
+      assert.equal((await enLista(equipoId)).length, 1);
+    });
+  });
+});
