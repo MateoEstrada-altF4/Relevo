@@ -344,6 +344,53 @@ export async function registrarMantenimiento(
   return { equipo, mantenimiento: { id: mantenimientoId, ...datos } };
 }
 
+// Un servicio del historial de un equipo, tal como lo ve la pantalla.
+export interface Mantenimiento {
+  id: number;
+  // DATE: viaja como "AAAA-MM-DD", sin hora ni zona (igual que las fechas del equipo).
+  fecha: string;
+  descripcion: string;
+  // Nombre de la cuenta que lo anotó.
+  registradoPor: string;
+  creadoEn: Date;
+}
+
+// Historial de mantenimientos de un equipo: el servicio más reciente primero. Si dos son del
+// mismo día, va antes el que se anotó después (id mayor). Devuelve null si el equipo no existe;
+// uno dado de baja sí conserva su historial. Un equipo sin servicios devuelve una lista vacía.
+export async function listarMantenimientos(
+  bd: ConsultaBd,
+  equipoId: number,
+): Promise<Mantenimiento[] | null> {
+  const { rows } = await bd.query<{
+    id: number;
+    fecha: string;
+    descripcion: string;
+    registrado_por: string;
+    creado_en: Date;
+  }>(
+    `select m.id, m.fecha::text as fecha, m.descripcion, u.nombre as registrado_por, m.creado_en
+       from equipo e
+       left join mantenimiento m on m.equipo_id = e.id
+       left join usuario u on u.id = m.registrado_por
+      where e.id = $1
+      order by m.fecha desc, m.id desc`,
+    [equipoId],
+  );
+  // Con el left join, un equipo existente sin servicios da una fila con todo nulo; uno que no
+  // existe no da ninguna.
+  if (rows.length === 0) return null;
+  return rows
+    .filter((fila) => fila.id !== null)
+    .map((fila) => ({
+      id: fila.id,
+      fecha: fila.fecha,
+      descripcion: fila.descripcion,
+      registradoPor: fila.registrado_por,
+      creadoEn: fila.creado_en,
+    }));
+}
+
 export type ResultadoBaja = { equipo: Equipo } | { problema: 'no-existe' | 'de-baja' | 'prestado' };
 
 // Retira el equipo del inventario conservando sus registros. Si tiene un préstamo abierto

@@ -4,12 +4,13 @@ import { nombreDe } from '../formato.ts';
 import type { DatosMantenimiento, Equipo } from '../useEquipos.ts';
 import {
   DialogoEnviarMantenimiento,
+  DialogoHistorialMantenimiento,
   DialogoRegistrarMantenimiento,
 } from './DialogosMantenimiento.tsx';
 import EnlaceAccion from './EnlaceAccion.tsx';
 
-// Las acciones de mantenimiento de un equipo y las ventanas que abren. Solo se ofrece lo que cabe
-// (ver mantenimientoDe); si no cabe nada, no se dibuja nada. La usan el inventario del encargado
+// Las acciones de mantenimiento de un equipo y las ventanas que abren. Enviar y registrar solo se
+// ofrecen cuando caben (ver mantenimientoDe); el historial, siempre. La usan el inventario del encargado
 // y la tabla de equipos del administrador. Si el servidor acepta, la ventana se cierra; si lo
 // rechaza, se queda abierta con el error.
 export default function AccionesMantenimiento({
@@ -21,11 +22,8 @@ export default function AccionesMantenimiento({
   alEnviar: (id: number) => Promise<string | null>;
   alRegistrar: (id: number, datos: DatosMantenimiento) => Promise<string | null>;
 }) {
-  const [abierto, setAbierto] = useState<'enviar' | 'registrar' | null>(null);
+  const [abierto, setAbierto] = useState<'enviar' | 'registrar' | 'historial' | null>(null);
   const acciones = mantenimientoDe(equipo);
-  // Con una ventana abierta no se corta el dibujo: si el equipo cambió mientras tanto (un 409
-  // recarga la lista y ya no cabe ninguna acción), la ventana sigue ahí mostrando el error.
-  if (acciones.length === 0 && abierto === null) return null;
   const nombre = nombreDe(equipo);
 
   async function conCierre(accion: () => Promise<string | null>): Promise<string | null> {
@@ -51,6 +49,17 @@ export default function AccionesMantenimiento({
         >
           Registrar mant.
         </EnlaceAccion>
+      )}
+      {/* Ver el historial se ofrece siempre: no cambia nada, y un equipo de baja o prestado
+          también tiene el suyo. */}
+      <EnlaceAccion
+        alPulsar={() => setAbierto('historial')}
+        etiqueta={`Ver los mantenimientos de ${nombre}`}
+      >
+        Historial mant.
+      </EnlaceAccion>
+      {abierto === 'historial' && (
+        <DialogoHistorialMantenimiento equipo={equipo} alCerrar={() => setAbierto(null)} />
       )}
       {abierto === 'enviar' && (
         <DialogoEnviarMantenimiento

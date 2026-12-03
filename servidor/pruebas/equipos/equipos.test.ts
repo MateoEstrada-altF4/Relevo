@@ -938,4 +938,99 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
       }
     });
   });
+
+  describe('historial de mantenimiento', () => {
+    interface Servicio {
+      id: number;
+      fecha: string;
+      descripcion: string;
+      registradoPor: string;
+      creadoEn: string;
+    }
+    const leer = async (id: number | string, cookie?: string) => {
+      const r = await pedir('GET', `/api/equipos/${id}/mantenimientos`, cookie);
+      return {
+        estado: r.estado,
+        error: r.cuerpo?.error,
+        servicios: (r.cuerpo as { mantenimientos?: Servicio[] } | null)?.mantenimientos,
+      };
+    };
+    const anotar = (id: number, fecha: string, descripcion: string) =>
+      pedir('POST', `/api/equipos/${id}/mantenimiento`, cookies.encargado, { fecha, descripcion });
+
+    test('sin sesión 401; el usuario 403; el encargado y el administrador 200', async () => {
+      const id = await crear();
+      assert.equal((await leer(id)).estado, 401);
+      assert.equal((await leer(id, cookies.usuario)).estado, 403);
+      assert.equal((await leer(id, cookies.encargado)).estado, 200);
+      assert.equal((await leer(id, cookies.administrador)).estado, 200);
+    });
+
+    test('un equipo sin mantenimientos devuelve una lista vacía', async () => {
+      const id = await crear();
+      assert.deepEqual((await leer(id, cookies.encargado)).servicios, []);
+    });
+
+    test('lista los mantenimientos del más reciente al más antiguo, con quién los anotó', async () => {
+      const id = await crear();
+      // Se anotan fuera de orden: el historial se ordena por la fecha del servicio.
+      await anotar(id, '2026-02-10', 'Limpieza interna');
+      await anotar(id, '2026-05-20', 'Cambio de batería');
+      await anotar(id, '2026-03-15', 'Actualización de sistema');
+
+      const { estado, servicios } = await leer(id, cookies.administrador);
+      assert.equal(estado, 200);
+      assert.deepEqual(
+        servicios?.map((s) => [s.fecha, s.descripcion]),
+        [
+          ['2026-05-20', 'Cambio de batería'],
+          ['2026-03-15', 'Actualización de sistema'],
+          ['2026-02-10', 'Limpieza interna'],
+        ],
+      );
+      const primero = servicios?.[0] as Servicio;
+      assert.equal(typeof primero.id, 'number');
+      assert.match(primero.registradoPor, /\S/);
+      assert.ok(!Number.isNaN(Date.parse(primero.creadoEn)));
+    });
+
+    test('dos servicios el mismo día: el anotado después va primero', async () => {
+      const id = await crear();
+      await anotar(id, '2026-04-01', 'Primero');
+      await anotar(id, '2026-04-01', 'Segundo');
+      const { servicios } = await leer(id, cookies.encargado);
+      assert.deepEqual(
+        servicios?.map((s) => s.descripcion),
+        ['Segundo', 'Primero'],
+      );
+    });
+
+    test('solo trae los mantenimientos de ese equipo', async () => {
+      const a = await crear();
+      const b = await crear();
+      await anotar(a, '2026-04-01', 'Del equipo A');
+      await anotar(b, '2026-04-02', 'Del equipo B');
+      const { servicios } = await leer(a, cookies.encargado);
+      assert.deepEqual(
+        servicios?.map((s) => s.descripcion),
+        ['Del equipo A'],
+      );
+    });
+
+    test('un equipo dado de baja conserva su historial a la vista', async () => {
+      const id = await crear();
+      await anotar(id, '2026-04-01', 'Antes de la baja');
+      await pedir('POST', `/api/equipos/${id}/baja`, cookies.administrador, { motivo: 'Obsoleto' });
+      const { estado, servicios } = await leer(id, cookies.encargado);
+      assert.equal(estado, 200);
+      assert.equal(servicios?.length, 1);
+    });
+
+    test('un equipo que no existe da 404 y un id inválido también', async () => {
+      const inexistente = await leer(999999999, cookies.encargado);
+      assert.equal(inexistente.estado, 404);
+      assert.equal(inexistente.error, 'El equipo no existe');
+      assert.equal((await leer('abc', cookies.encargado)).estado, 404);
+    });
+  });
 });

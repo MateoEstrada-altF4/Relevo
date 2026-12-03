@@ -182,7 +182,16 @@ function Acciones({
   alRegistrarMantenimiento: (id: number, datos: DatosMantenimiento) => Promise<string | null>;
 }) {
   const accion = accionDe(equipo);
-  if (accion === 'ninguna') return null;
+  // Un equipo de baja no admite cambios, pero su historial de mantenimientos sigue a la vista.
+  if (accion === 'ninguna') {
+    return (
+      <AccionesMantenimiento
+        equipo={equipo}
+        alEnviar={alEnviarAMantenimiento}
+        alRegistrar={alRegistrarMantenimiento}
+      />
+    );
+  }
   const nombre = nombreDe(equipo);
   return (
     <span className="flex items-center gap-3.5">
