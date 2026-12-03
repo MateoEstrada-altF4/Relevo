@@ -524,3 +524,18 @@ Cierra el ciclo: un préstamo se abre, se devuelve y queda en el historial.
 `cliente/pruebas/prestamos.test.ts` y `cliente/pruebas/api.test.ts`: `leerConflicto` (acepta el conflicto y rechaza formas raras), `haceCuanto` (segundos, minutos, fecha con hora, y reloj atrasado) que `pedir()` deje pasar el cuerpo de un error y su código HTTP (`estado`), y `listaVieja` (cuándo un error pide recargar la lista de equipos: un 409, o un 400 con el código `EQUIPO_NO_EXISTE`; el texto solo no basta). Las ventanas se comprobaron en el navegador.
 
 `cliente/pruebas/` (17 pruebas nuevas): la fecha local frente a la UTC, sumar y restar días cruzando meses y años, el estado y su texto en singular y plural, la búsqueda sin acentos, el número del comprobante, la ventana del formulario y la navegación de cada rol.
+
+## 15. Auditoría (`GET /api/auditoria`, Issue #12)
+
+La tabla `auditoria` ya recibía una fila cada vez que alguien hacía algo sensible: eliminar o corregir un préstamo, dar de baja o eliminar un equipo, crear una cuenta. Cada fila se escribe **en la misma sentencia** que la acción, así que no puede haber cambio sin rastro ni rastro sin cambio. Lo que faltaba era poder **leerla**: este Issue añade la lectura, sin tocar cómo se escribe.
+
+| Ruta | Quién | Respuestas |
+|---|---|---|
+| `GET /api/auditoria` | Solo administrador | 200 · 400 (filtro mal escrito) · 401 · 403 |
+
+- **Qué trae:** `{ registros, total, pagina, paginas }`. Cada registro dice **qué** pasó (`accion`), **a qué registro** (`registroId`, sin llave foránea porque pudo borrarse), **por qué** (`motivo`, obligatorio al eliminar un préstamo o dar de baja un equipo), los **datos mínimos** que se guardaron (`datos`), **cuándo** (`creadoEn`) y **quién** (`usuario: { id, nombre }`). El hash de una contraseña nunca se copia a la auditoría.
+- **Orden y páginas:** del más reciente al más antiguo, 20 por página. Una página que no existe devuelve la última, igual que la lista de préstamos.
+- **Filtros** (`?accion=`, `?registro=`, `?pagina=`): `accion` es una de `eliminar_prestamo`, `corregir_fecha`, `baja_equipo`, `eliminar_equipo` o `crear_cuenta`; `registro` es el id del registro afectado («¿qué le pasó al equipo 12?», con `accion` para decir a qué tabla se refiere el id). Un valor mal escrito responde 400 con el mensaje.
+- **Solo lectura:** no hay forma de editar ni borrar un registro por la API.
+- **Pruebas** (`servidor/pruebas/auditoria/auditoria.test.ts`, 8 con la base real): permisos de cada rol; que dar de baja un equipo, eliminarlo y eliminar un préstamo dejen **usuario y fecha** (y que el usuario sea quien lo hizo de verdad, el encargado y no el administrador); los filtros; los 400; y las páginas con 45 filas (20 + 20 + 5, sin repetir, del más reciente al más antiguo, y una página lejana devuelve la última). Como los demás archivos de pruebas corren a la vez y también escriben en la tabla, estas filtran por `registro`.
+- **Falta:** una pantalla para el administrador (va en otro PR).

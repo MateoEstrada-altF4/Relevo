@@ -5,6 +5,7 @@ import ms from 'ms';
 import { crearRutasAuth } from './auth/rutas.ts';
 import type { LimiteLogin } from './auth/rutas.ts';
 import { crearRutasUsuarios } from './auth/rutasUsuarios.ts';
+import { crearRutasAuditoria } from './auditoria/rutas.ts';
 import { conErroresDeBd } from './bd.ts';
 import type { ConsultaBd } from './bd.ts';
 import { crearRutasEquipos } from './equipos/rutas.ts';
@@ -48,6 +49,7 @@ export function crearApp({
   app.use('/api/equipos', crearRutasEquipos({ bd }));
   app.use('/api/prestamos', crearRutasPrestamos({ bd }));
   app.use('/api/personas', crearRutasPersonas({ bd }));
+  app.use('/api/auditoria', crearRutasAuditoria({ bd }));
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Ruta no encontrada' });
