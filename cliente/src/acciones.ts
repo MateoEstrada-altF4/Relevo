@@ -11,3 +11,17 @@ export function accionDe(equipo: Pick<Equipo, 'estado' | 'tieneHistorial'>): Acc
   if (equipo.estado === 'prestado') return 'prestado';
   return equipo.tieneHistorial ? 'baja' : 'eliminar';
 }
+
+// Qué se ofrece para el MANTENIMIENTO de un equipo (lo pueden hacer el encargado y el
+// administrador). "enviar" lo manda a servicio (deja de poder prestarse); "registrar" anota un
+// mantenimiento ya hecho y lo deja disponible. Uno disponible admite las dos (registrar es un
+// mantenimiento preventivo); uno en mantenimiento, solo registrar; uno prestado no admite ninguna
+// (primero se devuelve) ni uno de baja. Misma regla que el servidor, para no ofrecer lo que
+// rechazaría; quien decide sigue siendo el servidor.
+export type AccionMantenimiento = 'enviar' | 'registrar';
+
+export function mantenimientoDe(equipo: Pick<Equipo, 'estado'>): AccionMantenimiento[] {
+  if (equipo.estado === 'disponible') return ['enviar', 'registrar'];
+  if (equipo.estado === 'en_mantenimiento') return ['registrar'];
+  return [];
+}

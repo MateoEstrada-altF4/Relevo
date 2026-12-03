@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import AccionesMantenimiento from './components/AccionesMantenimiento.tsx';
 import { ErrorConReintento, Titulo } from './components/Controles.tsx';
 import Buscador from './components/Buscador.tsx';
 import Pastilla from './components/Pastilla.tsx';
@@ -6,10 +7,11 @@ import { etiquetaDeTipo, nombreDe, resumen } from './formato.ts';
 import TarjetaEquipo from './components/TarjetaEquipo.tsx';
 import { useEquipos } from './useEquipos.ts';
 
-// Inventario del encargado: solo lectura. Cada equipo es una tarjeta, con filtros por tipo
-// (con su cantidad) y búsqueda. Los cambios los hace el administrador.
+// Inventario del encargado. Cada equipo es una tarjeta, con filtros por tipo (con su cantidad) y
+// búsqueda. Aquí se manda un equipo a mantenimiento y se registra el que ya se hizo; los demás
+// cambios (crear, editar, dar de baja) los hace el administrador.
 export default function Inventario() {
-  const { carga, equipos, recargar } = useEquipos();
+  const { carga, equipos, recargar, enviarAMantenimiento, registrarMantenimiento } = useEquipos();
   const [tipo, setTipo] = useState('');
   const [busqueda, setBusqueda] = useState('');
 
@@ -31,7 +33,7 @@ export default function Inventario() {
           {carga.estado === 'listo' && <p className="m-0 text-rl-suave">{resumen(equipos)}</p>}
         </div>
         <p className="m-0 text-sm text-rl-suave">
-          Solo lectura. Los cambios los hace el administrador.
+          Aquí se envían equipos a mantenimiento y se registra. Lo demás lo cambia el administrador.
         </p>
       </header>
 
@@ -71,9 +73,17 @@ export default function Inventario() {
                     tipo={equipo.tipo}
                     numero={equipo.numero}
                     estado={equipo.estado}
+                    ultimoMantenimiento={equipo.ultimoMantenimiento}
                     proximoMantenimiento={equipo.proximoMantenimiento}
                     tieneHistorial={equipo.tieneHistorial}
                   />
+                  <div className="flex flex-wrap items-center justify-center gap-x-3.5">
+                    <AccionesMantenimiento
+                      equipo={equipo}
+                      alEnviar={enviarAMantenimiento}
+                      alRegistrar={registrarMantenimiento}
+                    />
+                  </div>
                 </li>
               ))}
             </ul>
