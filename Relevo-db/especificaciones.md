@@ -280,5 +280,5 @@ Los demás que se ven en las pantallas se calculan con las fechas, así no puede
 - Conectar Express a la base.
 - La transacción de registrar préstamo.
 - Traducir los errores de la base a mensajes para el usuario, por ejemplo "este equipo ya está prestado".
-- La tarea programada de la revisión diaria.
+- Resolver los avisos al devolver o mantener, y reintentar una revisión fallida (Issue #15).
 - Datos de demostración.

@@ -71,13 +71,16 @@ Quien recibe un equipo no necesita cuenta: solo la tiene si entra al sistema con
 
 ## Revisión diaria
 
-1. Se ejecuta sola una vez al día, a la hora y zona horaria configuradas.
-2. Busca préstamos cuya fecha prevista ya pasó y mantenimientos pendientes.
+1. Se ejecuta sola una vez al día, a la hora y zona horaria configuradas (por defecto 06:00, `America/Guatemala`). Un reloj dentro del servidor mira cada minuto si ya toca; si el servidor estuvo apagado a esa hora, revisa en cuanto arranca.
+2. Busca préstamos cuya fecha prevista ya pasó y mantenimientos pendientes (equipos disponibles o prestados con el próximo mantenimiento de hoy o anterior). «Hoy» es la fecha en la zona configurada.
 3. Crea **un solo aviso** por préstamo o mantenimiento y fecha; un índice único evita duplicados aunque la revisión se repita.
-4. El aviso se resuelve al registrar la devolución o el mantenimiento.
-5. Si la ejecución falla, se registra el error y la siguiente vuelve a buscar todos los vencidos.
+4. Cada corrida queda anotada en `ejecucion_revision` (cuándo fue, qué encontró y cuántos avisos creó).
+5. El aviso se resuelve al registrar la devolución o el mantenimiento (pendiente: Issue #15). Mientras tanto la lista solo muestra los avisos cuyo problema sigue siendo real.
+6. Si la ejecución falla, se registra el error y la siguiente vuelve a buscar todos los vencidos. No se reintenta hasta el día siguiente (el reintento es del Issue #15).
 
-Condición: el servidor debe estar activo para que la revisión se ejecute.
+Condición: el servidor debe estar activo para que la revisión se ejecute. `REVISION_AUTOMATICA=no` apaga el reloj (lo usan las pruebas e2e).
+
+**Avisos en pantalla.** El encargado y el administrador ven la sección **Avisos** en la barra lateral, con un contador de los avisos abiertos que se ve desde cualquier pantalla. Cada fila lleva al préstamo o a la sección donde se atiende el mantenimiento. El administrador puede ejecutar la revisión a mano con **Revisar ahora** (`POST /api/avisos/revision`); repetirla no duplica nada. `GET /api/avisos` entrega la lista.
 
 ## Alcance
 
@@ -216,6 +219,7 @@ Variables de `.env` (ver `.env.example`):
 
 | Variable | Para qué sirve |
 |----------|----------------|
+| `REVISION_AUTOMATICA` | Con `no`, el servidor no ejecuta solo la revisión diaria (por defecto está encendida). La usan las pruebas e2e |
 | `SESION_SECRETO` | Clave con la que se firman las sesiones (mínimo 32 caracteres). Obligatoria con `NODE_ENV=production` |
 | `SEMILLA_PASSWORD_ADMINISTRADOR`, `SEMILLA_PASSWORD_ENCARGADO` y `SEMILLA_PASSWORD_USUARIO` | Contraseña de cada cuenta de desarrollo que crea `npm run bd:semilla` (`administrador@`, `encargado@` y `usuario@relevo.test`). Cada cuenta tiene la suya: la semilla se niega a repetirlas |
 
@@ -240,7 +244,7 @@ npm run build
 npm run e2e
 ```
 
-Pruebas de extremo a extremo (carpeta `e2e/`, con Playwright): un navegador real recorre las pantallas del cliente compilado contra el servidor y la base de verdad. Cubren el inicio de sesión, un préstamo y su devolución, enviar un equipo a mantenimiento y registrarlo, y el historial de mantenimiento (con servicios, vacío, con error y de un equipo de baja). Necesitan el cliente compilado (`npm run build`), la base con el esquema y las tres variables `SEMILLA_PASSWORD_*` (con ellas crean las cuentas). Playwright arranca solo el servidor y el cliente en los puertos 3200 y 4173. Antes de la primera vez hace falta el navegador: `npx playwright install chromium`, o `E2E_CANAL=chrome` para usar el Chrome ya instalado. Escriben datos (equipos y préstamos), así que conviene apuntarlas a una base de pruebas (`PGDATABASE`) y no a la de desarrollo. En el CI corren en el job `e2e` de cada pull request.
+Pruebas de extremo a extremo (carpeta `e2e/`, con Playwright): un navegador real recorre las pantallas del cliente compilado contra el servidor y la base de verdad. Cubren el inicio de sesión, un préstamo y su devolución, enviar un equipo a mantenimiento y registrarlo, el historial de mantenimiento (con servicios, vacío, con error y de un equipo de baja) y los avisos de la revisión diaria (crearlos, el contador, repetir la revisión sin duplicar y que un préstamo devuelto desaparezca). Necesitan el cliente compilado (`npm run build`), la base con el esquema y las tres variables `SEMILLA_PASSWORD_*` (con ellas crean las cuentas). Playwright arranca solo el servidor y el cliente en los puertos 3200 y 4173. Antes de la primera vez hace falta el navegador: `npx playwright install chromium`, o `E2E_CANAL=chrome` para usar el Chrome ya instalado. Escriben datos (equipos y préstamos), así que conviene apuntarlas a una base de pruebas (`PGDATABASE`) y no a la de desarrollo. En el CI corren en el job `e2e` de cada pull request.
 
 Pendiente de cubrir en los siguientes issues: permisos por rol en cada ruta de negocio (equipos, préstamos, etc.), rechazo de préstamos duplicados desde el servidor (incluso concurrentes), repetición de la revisión sin duplicar avisos y el recorrido completo de crear, consultar, corregir, eliminar con motivo y devolver.
 
