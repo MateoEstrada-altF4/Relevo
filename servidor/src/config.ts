@@ -41,6 +41,9 @@ export function leerConfigAuth(entornoLeido: NodeJS.ProcessEnv): ConfigAuth {
 
 export const config = {
   puerto: Number(entorno.PUERTO ?? 3000),
+  // La revisión diaria corre sola dentro del servidor. REVISION_AUTOMATICA=no la apaga (la usan las
+  // pruebas e2e, que provocan la revisión a mano).
+  revisionAutomatica: entorno.REVISION_AUTOMATICA !== 'no',
   bd: {
     host: entorno.PGHOST ?? 'localhost',
     port: Number(entorno.PGPORT ?? 5433),
