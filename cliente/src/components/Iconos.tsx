@@ -42,6 +42,12 @@ const TRAZOS = {
       <path d="M9 12l2 2 4-4" />
     </>
   ),
+  alerta: (
+    <>
+      <path d="M12 3l10 18H2z" />
+      <path d="M12 10v5M12 18h.01" />
+    </>
+  ),
   salir: <path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H10" />,
   cerrar: <path d="M6 6l12 12M18 6L6 18" />,
 } satisfies Record<string, ReactNode>;

@@ -28,6 +28,8 @@ function temaDe(sesion: Sesion): 'neutro' | Rol {
 // recibe ruta, así que su dirección lleva al inicio de ese rol.
 const CONTENIDO: Record<RutaSeccion, (usuario: UsuarioSesion) => ReactNode> = {
   '/auditoria': () => <Auditoria />,
+  // Provisional: la pantalla de Avisos llega en la tarea siguiente.
+  '/avisos': () => <p>Avisos</p>,
   '/equipos': () => <Equipos />,
   '/inventario': () => <Inventario />,
   '/prestamos': (usuario) => <SeccionPrestamos usuario={usuario} />,
