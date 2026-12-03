@@ -362,12 +362,14 @@ export async function listarMantenimientos(
   bd: ConsultaBd,
   equipoId: number,
 ): Promise<Mantenimiento[] | null> {
+  // Las columnas de mantenimiento y usuario vienen de un left join: si el equipo no tiene
+  // servicios, todas llegan nulas. El tipo lo dice, y el bucle de abajo las descarta.
   const { rows } = await bd.query<{
-    id: number;
-    fecha: string;
-    descripcion: string;
-    registrado_por: string;
-    creado_en: Date;
+    id: number | null;
+    fecha: string | null;
+    descripcion: string | null;
+    registrado_por: string | null;
+    creado_en: Date | null;
   }>(
     `select m.id, m.fecha::text as fecha, m.descripcion, u.nombre as registrado_por, m.creado_en
        from equipo e
@@ -380,15 +382,27 @@ export async function listarMantenimientos(
   // Con el left join, un equipo existente sin servicios da una fila con todo nulo; uno que no
   // existe no da ninguna.
   if (rows.length === 0) return null;
-  return rows
-    .filter((fila) => fila.id !== null)
-    .map((fila) => ({
+  const servicios: Mantenimiento[] = [];
+  for (const fila of rows) {
+    // Revisar cada columna es lo que deja a TypeScript comprobar el armado del resultado.
+    if (
+      fila.id === null ||
+      fila.fecha === null ||
+      fila.descripcion === null ||
+      fila.registrado_por === null ||
+      fila.creado_en === null
+    ) {
+      continue;
+    }
+    servicios.push({
       id: fila.id,
       fecha: fila.fecha,
       descripcion: fila.descripcion,
       registradoPor: fila.registrado_por,
       creadoEn: fila.creado_en,
-    }));
+    });
+  }
+  return servicios;
 }
 
 export type ResultadoBaja = { equipo: Equipo } | { problema: 'no-existe' | 'de-baja' | 'prestado' };
