@@ -7,9 +7,9 @@ import Modal from './Modal.tsx';
 import { LARGO_MAX_MOTIVO } from '../useEquipos.ts';
 import type { Equipo } from '../useEquipos.ts';
 
-// Los dos diálogos comparten la forma de enviar: se muestra el error si el servidor rechaza
+// Los diálogos comparten la forma de enviar: se muestra el error si el servidor rechaza
 // la acción, y la ventana se cierra desde fuera cuando sale bien.
-function useEnvio(accion: () => Promise<string | null>) {
+export function useEnvio(accion: () => Promise<string | null>) {
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
 

@@ -258,6 +258,92 @@ export async function eliminarEquipo(
   }
 }
 
+export type ResultadoEnvio =
+  { equipo: Equipo } | { problema: 'no-existe' | 'de-baja' | 'prestado' | 'en-mantenimiento' };
+
+// Manda un equipo DISPONIBLE a mantenimiento: desde ese momento no se puede prestar. Una sola
+// sentencia con la condición en el `where`: si dos envíos llegan a la vez, el segundo espera el
+// bloqueo de la fila, ya no la encuentra disponible y responde "en-mantenimiento". Un equipo
+// prestado no se manda (primero se devuelve) ni uno de baja. Las fechas de último y próximo
+// mantenimiento no cambian: esas las mueve registrar el mantenimiento hecho.
+export async function enviarAMantenimiento(bd: ConsultaBd, id: number): Promise<ResultadoEnvio> {
+  const { rowCount } = await bd.query(
+    `update equipo set estado = 'en_mantenimiento', actualizado_en = now()
+      where id = $1 and estado = 'disponible'`,
+    [id],
+  );
+  const equipo = await buscarEquipo(bd, id);
+  if (!equipo) return { problema: 'no-existe' };
+  if (rowCount === 0) {
+    const problemas = {
+      prestado: 'prestado',
+      de_baja: 'de-baja',
+      en_mantenimiento: 'en-mantenimiento',
+    } as const;
+    // "disponible" no puede llegar aquí con rowCount 0, salvo que cambiara entre las dos consultas:
+    // se trata como el equipo que ya estaba en mantenimiento.
+    return { problema: problemas[equipo.estado as keyof typeof problemas] ?? 'en-mantenimiento' };
+  }
+  return { equipo };
+}
+
+export type ResultadoRegistroMantenimiento =
+  | { equipo: Equipo; mantenimiento: { id: number; fecha: string; descripcion: string } }
+  | { problema: 'no-existe' | 'de-baja' | 'prestado' };
+
+// Anota un mantenimiento YA HECHO en una sola sentencia: guarda la fila del historial, mueve el
+// último mantenimiento del equipo y le calcula el próximo, y lo deja "disponible" (venía de
+// "en_mantenimiento", o era un mantenimiento preventivo de uno disponible). Un equipo prestado o
+// de baja no se atiende. La fila del equipo se bloquea (for update): dos registros a la vez se
+// hacen uno tras otro, y el segundo ve las fechas que dejó el primero.
+//
+// Las fechas, con la fecha F del mantenimiento y las que el equipo ya tenía:
+// - Si F no es anterior al último (o no había último): el último pasa a ser F, y el próximo es
+//   F + la frecuencia en meses. Sin frecuencia, el próximo que había se conserva si sigue siendo
+//   posterior a F, y si no se deja vacío (la base exige próximo > último).
+// - Si F es anterior al último (se anota tarde algo viejo): solo entra al historial; las fechas
+//   del equipo no retroceden.
+export async function registrarMantenimiento(
+  bd: ConsultaBd,
+  id: number,
+  usuarioId: number,
+  datos: { fecha: string; descripcion: string },
+): Promise<ResultadoRegistroMantenimiento> {
+  const { rows } = await bd.query<{ id: number | null }>(
+    `with objetivo as (
+       select id, ultimo_mantenimiento as ultimo, proximo_mantenimiento as proximo,
+              frecuencia_mantenimiento_meses as frecuencia
+         from equipo
+        where id = $1 and estado in ('disponible', 'en_mantenimiento')
+          for update),
+     nuevo as (
+       insert into mantenimiento (equipo_id, registrado_por, fecha, descripcion)
+       select id, $2, $3::date, $4 from objetivo
+       returning id),
+     cambio as (
+       update equipo e
+          set estado = 'disponible',
+              ultimo_mantenimiento = greatest(o.ultimo, $3::date),
+              proximo_mantenimiento = case
+                when o.ultimo is not null and $3::date < o.ultimo then o.proximo
+                when o.frecuencia is not null then ($3::date + make_interval(months => o.frecuencia))::date
+                when o.proximo > $3::date then o.proximo
+              end,
+              actualizado_en = now()
+         from objetivo o
+        where e.id = o.id)
+     select (select id from nuevo) as id`,
+    [id, usuarioId, datos.fecha, datos.descripcion],
+  );
+  const equipo = await buscarEquipo(bd, id);
+  if (!equipo) return { problema: 'no-existe' };
+  const mantenimientoId = rows[0]?.id;
+  if (mantenimientoId === null || mantenimientoId === undefined) {
+    return { problema: equipo.estado === 'de_baja' ? 'de-baja' : 'prestado' };
+  }
+  return { equipo, mantenimiento: { id: mantenimientoId, ...datos } };
+}
+
 export type ResultadoBaja = { equipo: Equipo } | { problema: 'no-existe' | 'de-baja' | 'prestado' };
 
 // Retira el equipo del inventario conservando sus registros. Si tiene un préstamo abierto

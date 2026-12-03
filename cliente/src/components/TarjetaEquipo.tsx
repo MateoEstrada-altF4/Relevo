@@ -1,4 +1,4 @@
-import { dosCifras, fechaCorta, NOMBRE_ESTADO } from '../formato.ts';
+import { dosCifras, NOMBRE_ESTADO, textoMantenimiento } from '../formato.ts';
 import type { EstadoEquipo } from '../useEquipos.ts';
 
 // El pie de la tarjeta lleva el color del estado, y además su nombre en texto.
@@ -15,6 +15,7 @@ export default function TarjetaEquipo({
   tipo,
   numero,
   estado,
+  ultimoMantenimiento = null,
   proximoMantenimiento,
   tieneHistorial = false,
   grande = false,
@@ -22,6 +23,7 @@ export default function TarjetaEquipo({
   tipo: string;
   numero: number | null;
   estado: EstadoEquipo;
+  ultimoMantenimiento?: string | null;
   proximoMantenimiento: string | null;
   tieneHistorial?: boolean;
   grande?: boolean;
@@ -31,9 +33,7 @@ export default function TarjetaEquipo({
       ? tieneHistorial
         ? 'con historial'
         : ''
-      : proximoMantenimiento
-        ? `mant. ${fechaCorta(proximoMantenimiento, false)}`
-        : 'sin mantenimiento programado';
+      : textoMantenimiento(ultimoMantenimiento, proximoMantenimiento);
 
   return (
     <div className="relative flex flex-col overflow-hidden rounded-[7px] border border-rl-linea bg-white text-rl-tinta">

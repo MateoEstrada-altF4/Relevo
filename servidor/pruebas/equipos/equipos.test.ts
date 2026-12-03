@@ -142,6 +142,8 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
         ['PATCH', '/api/equipos/1'],
         ['DELETE', '/api/equipos/1'],
         ['POST', '/api/equipos/1/baja'],
+        ['POST', '/api/equipos/1/mantenimiento/envio'],
+        ['POST', '/api/equipos/1/mantenimiento'],
       ] as const) {
         const r = await pedir(metodo, ruta, undefined, metodo === 'GET' ? undefined : {});
         assert.equal(r.estado, 401, `${metodo} ${ruta}`);
@@ -580,6 +582,360 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
         motivo: 'x',
       });
       assert.equal(r.estado, 404);
+    });
+  });
+
+  describe('enviar a mantenimiento', () => {
+    const enviar = (id: number | string, cookie?: string) =>
+      pedir('POST', `/api/equipos/${id}/mantenimiento/envio`, cookie, {});
+    const estadoDe = async (id: number) =>
+      (await pool.query(`select estado from equipo where id = $1`, [id])).rows[0].estado as string;
+
+    test('un equipo disponible pasa a en_mantenimiento y sus fechas no cambian', async () => {
+      const id = await crear({
+        ultimoMantenimiento: '2026-01-10',
+        proximoMantenimiento: '2026-07-10',
+      });
+      const r = await enviar(id, cookies.administrador);
+      assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
+      assert.equal(r.cuerpo?.equipo?.estado, 'en_mantenimiento');
+      assert.equal(r.cuerpo?.equipo?.ultimoMantenimiento, '2026-01-10');
+      assert.equal(r.cuerpo?.equipo?.proximoMantenimiento, '2026-07-10');
+      assert.equal(await estadoDe(id), 'en_mantenimiento');
+    });
+
+    test('el encargado también puede; el usuario recibe 403 y sin sesión 401', async () => {
+      const id = await crear();
+      assert.equal((await enviar(id, cookies.usuario)).estado, 403);
+      assert.equal((await enviar(id)).estado, 401);
+      assert.equal(await estadoDe(id), 'disponible');
+      assert.equal((await enviar(id, cookies.encargado)).estado, 200);
+      assert.equal(await estadoDe(id), 'en_mantenimiento');
+    });
+
+    test('un equipo prestado da 409 y sigue prestado', async () => {
+      const id = await crear();
+      await prestar(id, true);
+      const r = await enviar(id, cookies.administrador);
+      assert.equal(r.estado, 409);
+      assert.equal(
+        r.cuerpo?.error,
+        'El equipo tiene un préstamo abierto. Registra la devolución primero',
+      );
+      assert.equal(await estadoDe(id), 'prestado');
+    });
+
+    test('un equipo de baja da 409', async () => {
+      const id = await crear();
+      await pedir('POST', `/api/equipos/${id}/baja`, cookies.administrador, { motivo: 'Obsoleto' });
+      const r = await enviar(id, cookies.administrador);
+      assert.equal(r.estado, 409);
+      assert.equal(r.cuerpo?.error, 'El equipo está de baja y ya no se puede cambiar');
+      assert.equal(await estadoDe(id), 'de_baja');
+    });
+
+    test('un equipo que ya está en mantenimiento da 409', async () => {
+      const id = await crear();
+      assert.equal((await enviar(id, cookies.administrador)).estado, 200);
+      const otra = await enviar(id, cookies.administrador);
+      assert.equal(otra.estado, 409);
+      assert.equal(otra.cuerpo?.error, 'El equipo ya está en mantenimiento');
+    });
+
+    test('un equipo inexistente o un id inválido dan 404', async () => {
+      assert.equal((await enviar(999999999, cookies.administrador)).estado, 404);
+      assert.equal((await enviar('abc', cookies.administrador)).estado, 404);
+    });
+
+    test('dos envíos a la vez: uno da 200 y el otro 409', async () => {
+      for (let ronda = 0; ronda < 5; ronda++) {
+        const id = await crear();
+        const resultados = await Promise.all([
+          enviar(id, cookies.administrador),
+          enviar(id, cookies.encargado),
+        ]);
+        assert.deepEqual(resultados.map((r) => r.estado).sort(), [200, 409]);
+        assert.equal(await estadoDe(id), 'en_mantenimiento');
+      }
+    });
+
+    test('un equipo en mantenimiento no se puede prestar', async () => {
+      const id = await crear();
+      await enviar(id, cookies.administrador);
+      const r = await pedir('POST', '/api/prestamos', cookies.encargado, {
+        equipoId: id,
+        persona: 'Persona prueba equipos mantenimiento',
+        fechaSalida: new Date().toISOString().slice(0, 10),
+        fechaPrevista: new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10),
+      });
+      assert.equal(r.estado, 409);
+      assert.equal(await estadoDe(id), 'en_mantenimiento');
+      await pool.query(
+        `delete from persona where nombre like 'Persona prueba equipos mantenimiento'`,
+      );
+    });
+  });
+
+  describe('registrar mantenimiento', () => {
+    const registrar = (id: number | string, cuerpo: unknown, cookie?: string) =>
+      pedir('POST', `/api/equipos/${id}/mantenimiento`, cookie, cuerpo);
+    const enviar = (id: number) =>
+      pedir('POST', `/api/equipos/${id}/mantenimiento/envio`, cookies.administrador, {});
+    const dia = (desdeHoy: number) =>
+      new Date(Date.now() + desdeHoy * 864e5).toISOString().slice(0, 10);
+    const fila = async (id: number) =>
+      (
+        await pool.query(
+          `select estado, ultimo_mantenimiento::text as ultimo, proximo_mantenimiento::text as proximo
+             from equipo where id = $1`,
+          [id],
+        )
+      ).rows[0] as { estado: string; ultimo: string | null; proximo: string | null };
+    const historial = async (id: number) =>
+      (
+        await pool.query(
+          `select m.fecha::text as fecha, m.descripcion, u.email
+             from mantenimiento m join usuario u on u.id = m.registrado_por
+            where m.equipo_id = $1 order by m.id`,
+          [id],
+        )
+      ).rows as { fecha: string; descripcion: string; email: string }[];
+    // Los equipos con mantenimiento no se pueden borrar a secas: se limpian aquí.
+    after(async () => {
+      await pool.query(
+        `delete from mantenimiento where equipo_id in
+           (select id from equipo where numero_serie like '${PREFIJO_SERIE}%')`,
+      );
+    });
+
+    test('desde en_mantenimiento: queda disponible, mueve el último y calcula el próximo', async () => {
+      const id = await crear({
+        frecuenciaMantenimientoMeses: 6,
+        ultimoMantenimiento: '2026-01-10',
+        proximoMantenimiento: '2026-07-10',
+      });
+      await enviar(id);
+      const r = await registrar(
+        id,
+        { fecha: '2026-03-31', descripcion: '  Limpieza y cambio de pasta térmica  ' },
+        cookies.encargado,
+      );
+      assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
+      assert.equal(r.cuerpo?.equipo?.estado, 'disponible');
+      assert.equal(r.cuerpo?.equipo?.ultimoMantenimiento, '2026-03-31');
+      // 31 de marzo + 6 meses: septiembre no tiene 31, cae el 30.
+      assert.equal(r.cuerpo?.equipo?.proximoMantenimiento, '2026-09-30');
+      assert.deepEqual(await fila(id), {
+        estado: 'disponible',
+        ultimo: '2026-03-31',
+        proximo: '2026-09-30',
+      });
+      const filas = await historial(id);
+      assert.equal(filas.length, 1);
+      assert.equal(filas[0].fecha, '2026-03-31');
+      assert.equal(filas[0].descripcion, 'Limpieza y cambio de pasta térmica');
+      assert.match(filas[0].email, /^prueba-equipos-/);
+    });
+
+    test('un equipo disponible también se puede atender (preventivo) y sigue disponible', async () => {
+      const id = await crear({ frecuenciaMantenimientoMeses: 12 });
+      const r = await registrar(
+        id,
+        { fecha: '2026-02-01', descripcion: 'Revisión' },
+        cookies.administrador,
+      );
+      assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
+      assert.deepEqual(await fila(id), {
+        estado: 'disponible',
+        ultimo: '2026-02-01',
+        proximo: '2027-02-01',
+      });
+    });
+
+    test('sin frecuencia: el próximo se conserva si sigue siendo posterior, y se vacía si no', async () => {
+      const conservado = await crear({
+        ultimoMantenimiento: '2026-01-10',
+        proximoMantenimiento: '2026-07-10',
+      });
+      await registrar(
+        conservado,
+        { fecha: '2026-03-31', descripcion: 'Revisión' },
+        cookies.encargado,
+      );
+      assert.deepEqual(await fila(conservado), {
+        estado: 'disponible',
+        ultimo: '2026-03-31',
+        proximo: '2026-07-10',
+      });
+
+      const vaciado = await crear({
+        ultimoMantenimiento: '2026-01-10',
+        proximoMantenimiento: '2026-07-10',
+      });
+      await registrar(vaciado, { fecha: '2026-08-01', descripcion: 'Revisión' }, cookies.encargado);
+      assert.deepEqual(await fila(vaciado), {
+        estado: 'disponible',
+        ultimo: '2026-08-01',
+        proximo: null,
+      });
+    });
+
+    test('un mantenimiento anterior al último queda en el historial y no mueve las fechas', async () => {
+      const id = await crear({
+        frecuenciaMantenimientoMeses: 6,
+        ultimoMantenimiento: '2026-05-01',
+        proximoMantenimiento: '2026-11-01',
+      });
+      const r = await registrar(
+        id,
+        { fecha: '2026-02-01', descripcion: 'Atrasado' },
+        cookies.encargado,
+      );
+      assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
+      assert.deepEqual(await fila(id), {
+        estado: 'disponible',
+        ultimo: '2026-05-01',
+        proximo: '2026-11-01',
+      });
+      assert.equal((await historial(id)).length, 1);
+    });
+
+    test('hoy y mañana valen (la zona horaria de quien registra); más allá, no', async () => {
+      const id = await crear();
+      assert.equal(
+        (await registrar(id, { fecha: dia(0), descripcion: 'Hoy' }, cookies.encargado)).estado,
+        201,
+      );
+      assert.equal(
+        (await registrar(id, { fecha: dia(1), descripcion: 'Mañana' }, cookies.encargado)).estado,
+        201,
+      );
+      const lejos = await registrar(
+        id,
+        { fecha: dia(5), descripcion: 'Futuro' },
+        cookies.encargado,
+      );
+      assert.equal(lejos.estado, 400);
+      assert.equal(lejos.cuerpo?.error, 'La fecha del mantenimiento no puede ser futura');
+      assert.equal((await historial(id)).length, 2);
+    });
+
+    test('datos inválidos dan 400 y no se guarda nada', async () => {
+      const id = await crear({ ultimoMantenimiento: '2026-01-10' });
+      await enviar(id);
+      const casos: [unknown, string][] = [
+        [{ descripcion: 'x' }, 'La fecha del mantenimiento debe ser AAAA-MM-DD'],
+        [
+          { fecha: '2026-02-30', descripcion: 'x' },
+          'La fecha del mantenimiento debe ser AAAA-MM-DD',
+        ],
+        [
+          { fecha: '31/03/2026', descripcion: 'x' },
+          'La fecha del mantenimiento debe ser AAAA-MM-DD',
+        ],
+        [{ fecha: '2026-03-31' }, 'La descripción es obligatoria (máximo 500 caracteres)'],
+        [
+          { fecha: '2026-03-31', descripcion: '   ' },
+          'La descripción es obligatoria (máximo 500 caracteres)',
+        ],
+        [
+          { fecha: '2026-03-31', descripcion: 7 },
+          'La descripción es obligatoria (máximo 500 caracteres)',
+        ],
+        [
+          { fecha: '2026-03-31', descripcion: 'a'.repeat(501) },
+          'La descripción es obligatoria (máximo 500 caracteres)',
+        ],
+      ];
+      for (const [cuerpo, mensaje] of casos) {
+        const r = await registrar(id, cuerpo, cookies.encargado);
+        assert.equal(r.estado, 400, JSON.stringify(cuerpo));
+        assert.equal(r.cuerpo?.error, mensaje, JSON.stringify(cuerpo));
+      }
+      assert.deepEqual(await fila(id), {
+        estado: 'en_mantenimiento',
+        ultimo: '2026-01-10',
+        proximo: null,
+      });
+      assert.equal((await historial(id)).length, 0);
+    });
+
+    test('una descripción de 500 caracteres vale', async () => {
+      const id = await crear();
+      const r = await registrar(
+        id,
+        { fecha: '2026-03-31', descripcion: 'a'.repeat(500) },
+        cookies.encargado,
+      );
+      assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
+    });
+
+    test('un equipo prestado da 409; uno de baja da 409; no cambian y no se anota nada', async () => {
+      const prestado = await crear();
+      await prestar(prestado, true);
+      const a = await registrar(
+        prestado,
+        { fecha: '2026-03-31', descripcion: 'x' },
+        cookies.encargado,
+      );
+      assert.equal(a.estado, 409);
+      assert.equal(
+        a.cuerpo?.error,
+        'El equipo tiene un préstamo abierto. Registra la devolución primero',
+      );
+      assert.equal((await fila(prestado)).estado, 'prestado');
+      assert.equal((await historial(prestado)).length, 0);
+
+      const deBaja = await crear();
+      await pedir('POST', `/api/equipos/${deBaja}/baja`, cookies.administrador, {
+        motivo: 'Obsoleto',
+      });
+      const b = await registrar(
+        deBaja,
+        { fecha: '2026-03-31', descripcion: 'x' },
+        cookies.encargado,
+      );
+      assert.equal(b.estado, 409);
+      assert.equal(b.cuerpo?.error, 'El equipo está de baja y ya no se puede cambiar');
+      assert.equal((await historial(deBaja)).length, 0);
+    });
+
+    test('un equipo inexistente o un id inválido dan 404', async () => {
+      const cuerpo = { fecha: '2026-03-31', descripcion: 'x' };
+      assert.equal((await registrar(999999999, cuerpo, cookies.encargado)).estado, 404);
+      assert.equal((await registrar('abc', cuerpo, cookies.encargado)).estado, 404);
+    });
+
+    test('permisos: el usuario recibe 403 y sin sesión 401; el encargado y el administrador pueden', async () => {
+      const id = await crear();
+      const cuerpo = { fecha: '2026-03-31', descripcion: 'x' };
+      assert.equal((await registrar(id, cuerpo, cookies.usuario)).estado, 403);
+      assert.equal((await registrar(id, cuerpo)).estado, 401);
+      assert.equal((await historial(id)).length, 0);
+      assert.equal((await registrar(id, cuerpo, cookies.encargado)).estado, 201);
+      assert.equal((await registrar(id, cuerpo, cookies.administrador)).estado, 201);
+    });
+
+    test('dos registros a la vez: los dos valen y el equipo queda coherente', async () => {
+      for (let ronda = 0; ronda < 5; ronda++) {
+        const id = await crear({ frecuenciaMantenimientoMeses: 6 });
+        await enviar(id);
+        const resultados = await Promise.all([
+          registrar(id, { fecha: '2026-03-01', descripcion: 'Primero' }, cookies.encargado),
+          registrar(id, { fecha: '2026-04-01', descripcion: 'Segundo' }, cookies.administrador),
+        ]);
+        assert.deepEqual(
+          resultados.map((r) => r.estado),
+          [201, 201],
+        );
+        assert.equal((await historial(id)).length, 2);
+        // Gane quien gane el bloqueo, el último es el más reciente y el próximo sale de él.
+        assert.deepEqual(await fila(id), {
+          estado: 'disponible',
+          ultimo: '2026-04-01',
+          proximo: '2026-10-01',
+        });
+      }
     });
   });
 });
