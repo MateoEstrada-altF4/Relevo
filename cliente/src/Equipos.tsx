@@ -1,16 +1,17 @@
 import { useState } from 'react';
-import type { ReactNode } from 'react';
 import { accionDe } from './acciones.ts';
 import Buscador from './components/Buscador.tsx';
+import AccionesMantenimiento from './components/AccionesMantenimiento.tsx';
 import { Boton, ErrorConReintento, Titulo } from './components/Controles.tsx';
 import { DialogoBaja, DialogoEliminar } from './components/Dialogos.tsx';
 import FormularioEquipo from './FormularioEquipo.tsx';
-import { dosCifras, fechaCorta, nombreDe } from './formato.ts';
+import { dosCifras, nombreDe, textoMantenimiento } from './formato.ts';
+import EnlaceAccion from './components/EnlaceAccion.tsx';
 import { Celda, Tabla } from './components/Tabla.tsx';
 import { Icono } from './components/Iconos.tsx';
 import PildoraEstado from './components/PildoraEstado.tsx';
 import { useEquipos } from './useEquipos.ts';
-import type { Equipo } from './useEquipos.ts';
+import type { DatosMantenimiento, Equipo } from './useEquipos.ts';
 
 // Qué se ve: la lista, o la página de un equipo nuevo o de edición.
 type Vista = { tipo: 'lista' } | { tipo: 'nuevo' } | { tipo: 'editar'; equipo: Equipo };
@@ -24,7 +25,18 @@ export const SUBTITULO =
 // del proyecto: sin historial se elimina, con historial se da de baja, y uno prestado no
 // admite ninguna (primero se devuelve). El servidor aplica la misma regla.
 export default function Equipos() {
-  const { carga, equipos, tipos, recargar, crear, editar, eliminar, darDeBaja } = useEquipos();
+  const {
+    carga,
+    equipos,
+    tipos,
+    recargar,
+    crear,
+    editar,
+    eliminar,
+    darDeBaja,
+    enviarAMantenimiento,
+    registrarMantenimiento,
+  } = useEquipos();
   const [vista, setVista] = useState<Vista>({ tipo: 'lista' });
   const [dialogo, setDialogo] = useState<Dialogo | null>(null);
   const [busqueda, setBusqueda] = useState('');
@@ -95,9 +107,9 @@ export default function Equipos() {
             </p>
           ) : (
             <Tabla
-              columnas={['Equipo', 'Estado', 'Con', 'Mant.', 'Préstamos', 'Acciones']}
+              columnas={['Equipo', 'Estado', 'Con', 'Mantenimiento', 'Préstamos', 'Acciones']}
               densidad="compacta"
-              anchoMinimo="min-w-[680px]"
+              anchoMinimo="min-w-[900px]"
             >
               {visibles.map((equipo) => (
                 <tr
@@ -116,13 +128,17 @@ export default function Equipos() {
                     <PildoraEstado estado={equipo.estado} />
                   </Celda>
                   <Celda className="text-sm">{equipo.con ?? '—'}</Celda>
-                  <Celda className="text-sm">{fechaCorta(equipo.proximoMantenimiento)}</Celda>
+                  <Celda className="text-sm">
+                    {textoMantenimiento(equipo.ultimoMantenimiento, equipo.proximoMantenimiento)}
+                  </Celda>
                   <Celda className="font-datos text-[13px]">{equipo.prestamos}</Celda>
                   <Celda>
                     <Acciones
                       equipo={equipo}
                       alEditar={() => setVista({ tipo: 'editar', equipo })}
                       alDialogo={(tipo) => setDialogo({ tipo, equipo })}
+                      alEnviarAMantenimiento={enviarAMantenimiento}
+                      alRegistrarMantenimiento={registrarMantenimiento}
                     />
                   </Celda>
                 </tr>
@@ -156,10 +172,14 @@ function Acciones({
   equipo,
   alEditar,
   alDialogo,
+  alEnviarAMantenimiento,
+  alRegistrarMantenimiento,
 }: {
   equipo: Equipo;
   alEditar: () => void;
   alDialogo: (tipo: 'baja' | 'eliminar') => void;
+  alEnviarAMantenimiento: (id: number) => Promise<string | null>;
+  alRegistrarMantenimiento: (id: number, datos: DatosMantenimiento) => Promise<string | null>;
 }) {
   const accion = accionDe(equipo);
   if (accion === 'ninguna') return null;
@@ -169,6 +189,11 @@ function Acciones({
       <EnlaceAccion alPulsar={alEditar} etiqueta={`Editar ${nombre}`}>
         Editar
       </EnlaceAccion>
+      <AccionesMantenimiento
+        equipo={equipo}
+        alEnviar={alEnviarAMantenimiento}
+        alRegistrar={alRegistrarMantenimiento}
+      />
       {accion === 'prestado' && <span className="text-[13px] text-rl-suave">Prestado</span>}
       {accion === 'baja' && (
         <EnlaceAccion peligro alPulsar={() => alDialogo('baja')} etiqueta={`Dar de baja ${nombre}`}>
@@ -185,29 +210,5 @@ function Acciones({
         </EnlaceAccion>
       )}
     </span>
-  );
-}
-
-// `etiqueta` es lo que anuncia el lector de pantalla: sin ella, todos dirían "Editar".
-function EnlaceAccion({
-  children,
-  etiqueta,
-  alPulsar,
-  peligro = false,
-}: {
-  children: ReactNode;
-  etiqueta: string;
-  alPulsar: () => void;
-  peligro?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={alPulsar}
-      aria-label={etiqueta}
-      className={`px-0.5 py-3 text-sm font-semibold hover:underline ${peligro ? 'text-rl-peligro' : 'text-acento'}`}
-    >
-      {children}
-    </button>
   );
 }

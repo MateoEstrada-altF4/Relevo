@@ -9,19 +9,25 @@ import {
   crearEquipo,
   darDeBajaEquipo,
   eliminarEquipo,
+  enviarAMantenimiento,
   listarEquipos,
   listarTipos,
+  registrarMantenimiento,
 } from './datos.ts';
 import {
   MENSAJE_ORDEN_FECHAS,
   validarCambiosEquipo,
   validarEquipoNuevo,
   validarFiltros,
+  validarMantenimiento,
   validarMotivoBaja,
 } from './validacion.ts';
 
 const NO_EXISTE = { error: 'El equipo no existe' };
 const DE_BAJA = { error: 'El equipo está de baja y ya no se puede cambiar' };
+const PRESTADO = {
+  error: 'El equipo tiene un préstamo abierto. Registra la devolución primero',
+};
 const MENSAJES_PROBLEMA = {
   tipo: 'El tipo de equipo no existe',
   numero: 'Ya hay un equipo de ese tipo con ese número',
@@ -133,6 +139,47 @@ export function crearRutasEquipos({ bd }: { bd: ConsultaBd }): Router {
       res.status(409).json({
         error: 'El equipo tiene un préstamo abierto. Registra la devolución antes de darlo de baja',
       });
+    }
+  });
+
+  // Mandar un equipo a mantenimiento es del día a día del encargado (igual que consultar), no un
+  // cambio del inventario: lo pueden hacer el encargado y el administrador.
+  router.post('/:id/mantenimiento/envio', consulta, conIdEquipo, async (_req, res) => {
+    const resultado = await enviarAMantenimiento(bd, idDe(res));
+    if ('equipo' in resultado) {
+      res.json({ equipo: resultado.equipo });
+    } else if (resultado.problema === 'no-existe') {
+      res.status(404).json(NO_EXISTE);
+    } else if (resultado.problema === 'de-baja') {
+      res.status(409).json(DE_BAJA);
+    } else if (resultado.problema === 'prestado') {
+      res.status(409).json(PRESTADO);
+    } else {
+      res.status(409).json({ error: 'El equipo ya está en mantenimiento' });
+    }
+  });
+
+  // Anotar un mantenimiento ya hecho: lo pueden hacer el encargado y el administrador.
+  router.post('/:id/mantenimiento', consulta, conIdEquipo, async (req, res) => {
+    const lectura = validarMantenimiento(req.body);
+    if ('error' in lectura) {
+      res.status(400).json({ error: lectura.error });
+      return;
+    }
+    const resultado = await registrarMantenimiento(
+      bd,
+      idDe(res),
+      usuarioActual(res).id,
+      lectura.datos,
+    );
+    if ('equipo' in resultado) {
+      res.status(201).json(resultado);
+    } else if (resultado.problema === 'no-existe') {
+      res.status(404).json(NO_EXISTE);
+    } else if (resultado.problema === 'de-baja') {
+      res.status(409).json(DE_BAJA);
+    } else {
+      res.status(409).json(PRESTADO);
     }
   });
 

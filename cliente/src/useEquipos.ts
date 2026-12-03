@@ -33,10 +33,17 @@ export interface CuerpoEquipo {
   proximoMantenimiento: string | null;
 }
 
+// Un mantenimiento ya hecho: el día en que se hizo (AAAA-MM-DD) y qué se le hizo al equipo.
+export interface DatosMantenimiento {
+  fecha: string;
+  descripcion: string;
+}
+
 // Mismos límites que las columnas del servidor (servidor/src/equipos/modelo.ts). Aquí solo
 // sirven para no dejar escribir de más; quien decide de verdad es el servidor.
 export const LARGO_MAX_SERIE = 50;
 export const LARGO_MAX_MOTIVO = 500;
+export const LARGO_MAX_DESCRIPCION = 500;
 
 interface Inventario {
   equipos: Equipo[];
@@ -61,7 +68,9 @@ export function useEquipos() {
   const equipos = carga.estado === 'listo' ? carga.datos.equipos : [];
   const tipos = carga.estado === 'listo' ? carga.datos.tipos : [];
 
-  // Envía un cambio y, si el servidor lo acepta, recarga la lista.
+  // Envía un cambio y, si el servidor lo acepta, recarga la lista. Si lo rechaza con 409 (otra
+  // persona cambió el equipo mientras la ventana estaba abierta), también recarga: así la pantalla
+  // deja de ofrecer una acción que ya no cabe, y no repite el mismo 409 al pulsarla otra vez.
   const enviar = useCallback(
     async (
       ruta: string,
@@ -69,7 +78,10 @@ export function useEquipos() {
       cuerpo?: unknown,
     ): Promise<string | null> => {
       const respuesta = await pedir(ruta, { metodo, cuerpo });
-      if (!respuesta.ok) return respuesta.error;
+      if (!respuesta.ok) {
+        if (respuesta.estado === 409) await cargar();
+        return respuesta.error;
+      }
       await cargar();
       return null;
     },
@@ -86,5 +98,9 @@ export function useEquipos() {
     eliminar: (id: number) => enviar(`/api/equipos/${id}`, 'DELETE'),
     darDeBaja: (id: number, motivo: string) =>
       enviar(`/api/equipos/${id}/baja`, 'POST', { motivo }),
+    enviarAMantenimiento: (id: number) =>
+      enviar(`/api/equipos/${id}/mantenimiento/envio`, 'POST', {}),
+    registrarMantenimiento: (id: number, datos: DatosMantenimiento) =>
+      enviar(`/api/equipos/${id}/mantenimiento`, 'POST', datos),
   };
 }
