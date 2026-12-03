@@ -8,7 +8,7 @@ import { crearApp } from '../../src/app.ts';
 import { crearPool } from '../../src/bd.ts';
 import { revisar } from '../../src/revision/revisar.ts';
 import { borrarUsuariosDePrueba, crearUsuarioDePrueba } from '../ayudas.ts';
-import { crearAyudasRevision } from '../ayudasRevision.ts';
+import { crearAyudasRevision, TIPO_DE_PRUEBA } from '../ayudasRevision.ts';
 
 const ETIQUETA = 'avisos';
 const LIMITE_ALTO = { maximo: 1000, ventanaMs: 60_000 };
@@ -160,7 +160,7 @@ describe('/api/avisos con la base de datos real', () => {
       assert.equal(aviso.tipo, 'prestamo_vencido');
       assert.equal(aviso.fechaReferencia, await datos.dia(-3));
       assert.equal(aviso.diasDeRetraso, 3);
-      assert.equal(aviso.equipo.tipo, 'laptop');
+      assert.equal(aviso.equipo.tipo, TIPO_DE_PRUEBA);
       assert.equal(typeof aviso.equipo.numero, 'number');
       assert.equal(aviso.prestamo?.id, prestamoId);
       assert.match(aviso.prestamo?.persona ?? '', new RegExp(PREFIJO_PERSONA));

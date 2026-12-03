@@ -16,6 +16,11 @@ export interface ResultadoRevision {
 // - Pendiente: equipo disponible o prestado cuyo próximo mantenimiento es de hoy o anterior (uno en
 //   mantenimiento ya está en servicio, y uno de baja no cuenta).
 //
+// `for key share` bloquea esas filas mientras dura la sentencia: si alguien elimina un préstamo (o
+// un equipo) justo mientras corre la revisión, su borrado espera a que ella termine, o ya terminó y
+// la fila ni se ve. Sin eso, el aviso apuntaría a una fila borrada, la llave foránea lo rechazaría
+// y toda la corrida quedaría fallida por un solo préstamo.
+//
 // `on conflict do nothing` SIN objetivo cubre los dos índices únicos parciales de `aviso`
 // (préstamo + fecha y equipo + fecha): repetir la revisión, o dos a la vez, no duplica nada.
 const BUSCAR_Y_AVISAR = `
@@ -26,11 +31,13 @@ const BUSCAR_Y_AVISAR = `
     select p.id, p.fecha_prevista as fecha
       from prestamo p, hoy
      where p.fecha_devolucion is null and p.fecha_prevista < hoy.dia
+       for key share of p
   ),
   pendientes as (
     select e.id, e.proximo_mantenimiento as fecha
       from equipo e, hoy
      where e.estado in ('disponible', 'prestado') and e.proximo_mantenimiento <= hoy.dia
+       for key share of e
   ),
   avisos_de_prestamos as (
     insert into aviso (tipo, prestamo_id, fecha_referencia, ejecucion_id)

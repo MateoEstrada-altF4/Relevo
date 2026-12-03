@@ -3,6 +3,17 @@ import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { crearEquipo } from '../src/equipos/datos.ts';
 
+// El tipo de los equipos de estas pruebas.
+export const TIPO_DE_PRUEBA = 'laptop';
+
+// Estas pruebas NO usan el número automático (el mayor + 1): corren en paralelo con otros archivos
+// que también crean equipos, y si dos altas coinciden en el mismo número automático, a quien le toca
+// el choque ve un error que no es suyo. Cada equipo lleva un número al azar de una banda alta
+// (5 000 000 a 8 999 999) que ningún otro archivo de prueba usa.
+function numeroAlAzar(): number {
+  return 5_000_000 + Math.floor(Math.random() * 4_000_000);
+}
+
 interface Prefijos {
   // Prefijo del número de serie de los equipos de prueba, para poder borrarlos.
   serie: string;
@@ -32,7 +43,8 @@ export async function crearAyudasRevision(pool: pg.Pool, usuarioId: number, pref
 
   function crearEquipoDePrueba(proximo?: string) {
     return crearEquipo(pool, {
-      tipo: 'laptop',
+      tipo: TIPO_DE_PRUEBA,
+      numero: numeroAlAzar(),
       numeroSerie: `${prefijos.serie}${randomUUID().slice(0, 8)}`,
       proximoMantenimiento: proximo,
     });
@@ -41,23 +53,30 @@ export async function crearAyudasRevision(pool: pg.Pool, usuarioId: number, pref
   async function nuevoEquipo(
     datos: { proximo?: string; estado?: 'prestado' | 'en_mantenimiento' | 'de_baja' } = {},
   ): Promise<number> {
-    // El número de equipo se asigna solo (el mayor + 1) y crearEquipo reintenta UNA vez si otra
-    // alta simultánea eligió el mismo. Estas pruebas crean muchos equipos a la vez que otros
-    // archivos, así que aquí se insiste unas veces más antes de rendirse.
-    let resultado = await crearEquipoDePrueba(datos.proximo);
+    // Si el número al azar ya existe (casi imposible), se prueba con otro.
+    //
+    // Si el equipo ha de quedar en un estado que NO es «disponible», se crea sin el próximo
+    // mantenimiento y estado y fecha se fijan juntos en un solo update. Si no, durante un instante
+    // sería un equipo disponible con el mantenimiento vencido, y la revisión de otro archivo de
+    // prueba (que mira toda la base) le crearía un aviso que esta prueba no espera.
+    const conEstado = datos.estado !== undefined;
+    const proximoAlCrear = conEstado ? undefined : datos.proximo;
+    let resultado = await crearEquipoDePrueba(proximoAlCrear);
     for (let intento = 0; intento < 5 && 'problema' in resultado; intento++) {
       if (resultado.problema !== 'numero') break;
-      resultado = await crearEquipoDePrueba(datos.proximo);
+      resultado = await crearEquipoDePrueba(proximoAlCrear);
     }
     assert.ok('equipo' in resultado, JSON.stringify(resultado));
     const id = resultado.equipo.id;
-    if (datos.estado === 'de_baja') {
+    if (datos.estado) {
       await pool.query(
-        `update equipo set estado = 'de_baja', dado_de_baja_en = now() where id = $1`,
-        [id],
+        `update equipo
+            set estado = $2::text,
+                dado_de_baja_en = case when $2::text = 'de_baja' then now() end,
+                proximo_mantenimiento = $3::date
+          where id = $1`,
+        [id, datos.estado, datos.proximo],
       );
-    } else if (datos.estado) {
-      await pool.query(`update equipo set estado = $2 where id = $1`, [id, datos.estado]);
     }
     return id;
   }

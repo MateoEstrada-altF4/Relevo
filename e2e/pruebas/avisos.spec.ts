@@ -21,7 +21,7 @@ test('la revisión crea los avisos, el contador los cuenta y repetirla no suma',
 
   const filaVencida = page.getByRole('listitem', { name: vencido.nombre });
   await expect(filaVencida).toContainText(persona);
-  await expect(filaVencida).toContainText(/días tarde/);
+  await expect(filaVencida).toContainText(/d[ií]as? tarde/);
   await expect(page.getByRole('listitem', { name: pendiente.nombre })).toContainText(
     'Mantenimiento',
   );

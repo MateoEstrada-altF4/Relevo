@@ -168,7 +168,9 @@ describe('revisar', () => {
     );
     assert.equal(rows[0].estado, 'correcta');
     assert.ok(rows[0].finalizado_en);
-    assert.equal(rows[0].avisos_creados, rows[0].avisos);
+    // Otro archivo de prueba puede borrar sus préstamos (y, en cascada, sus avisos) entre la corrida
+    // y esta consulta: a lo sumo quedan menos avisos de los que la corrida creó, nunca más.
+    assert.ok(rows[0].avisos <= rows[0].avisos_creados);
     assert.equal(rows[0].avisos_creados, resultado.avisosCreados);
     assert.ok(rows[0].prestamos_vencidos >= 1);
     assert.ok(rows[0].mantenimientos_pendientes >= 1);
@@ -211,6 +213,46 @@ describe('revisar', () => {
     assert.equal(rows.length, 1);
     ejecuciones.push(rows[0].id);
     assert.match(rows[0].error, /boom/);
+  });
+
+  // Si alguien elimina un préstamo (o un equipo) justo mientras corre la revisión, esa fila ya no
+  // debe avisarse: la corrida termina bien en vez de fallar por la llave foránea del aviso.
+  test('un préstamo eliminado mientras corre la revisión no hace fallar la corrida', async () => {
+    const { prestamoId } = await datos.prestamoVencido();
+    const otraConexion = await pool.connect();
+    try {
+      await otraConexion.query('begin');
+      await otraConexion.query('delete from prestamo where id = $1', [prestamoId]);
+
+      // La revisión arranca con el borrado aún sin confirmar (todavía ve el préstamo) ...
+      const corrida = correr();
+      await new Promise((resolver) => setTimeout(resolver, 200));
+      // ... y el borrado se confirma antes de que ella termine.
+      await otraConexion.query('commit');
+
+      await corrida;
+    } finally {
+      otraConexion.release();
+    }
+    assert.equal((await avisosDe('prestamo_id', prestamoId)).length, 0);
+  });
+
+  test('un equipo eliminado mientras corre la revisión no hace fallar la corrida', async () => {
+    const equipoId = await datos.nuevoEquipo({ proximo: await datos.dia(-2) });
+    const otraConexion = await pool.connect();
+    try {
+      await otraConexion.query('begin');
+      await otraConexion.query('delete from equipo where id = $1', [equipoId]);
+
+      const corrida = correr();
+      await new Promise((resolver) => setTimeout(resolver, 200));
+      await otraConexion.query('commit');
+
+      await corrida;
+    } finally {
+      otraConexion.release();
+    }
+    assert.equal((await avisosDe('equipo_id', equipoId)).length, 0);
   });
 
   test('dos revisiones a la vez no duplican', async () => {

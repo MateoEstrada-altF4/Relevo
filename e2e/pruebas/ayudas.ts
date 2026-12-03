@@ -90,7 +90,9 @@ export async function darDeBaja(request: APIRequestContext, equipoId: number) {
 }
 
 // Presta un equipo por la API (como encargado) con una devolución que ya se pasó: salió hace 6 días
-// y debía volver hace 2, así que la revisión lo cuenta como vencido sea cual sea la zona horaria.
+// y debía volver hace 3. Con las fechas en UTC, de tarde en Guatemala (00:00–06:00 UTC) «hoy» de la
+// revisión va un día detrás del UTC: con 3 días el retraso es de 2 a 3 días a cualquier hora (con 2
+// habría sido de 1 día, que se escribe «1 día tarde»).
 // Devuelve el id del préstamo.
 export async function prestarVencido(
   request: APIRequestContext,
@@ -99,7 +101,7 @@ export async function prestarVencido(
 ): Promise<number> {
   await sesionPorApi(request, 'encargado');
   const r = await request.post('/api/prestamos', {
-    data: { equipoId, persona, fechaSalida: diaUtc(-6), fechaPrevista: diaUtc(-2) },
+    data: { equipoId, persona, fechaSalida: diaUtc(-6), fechaPrevista: diaUtc(-3) },
   });
   expect(r.status(), 'registrar el préstamo vencido').toBe(201);
   const { prestamo } = (await r.json()) as { prestamo: { id: number } };

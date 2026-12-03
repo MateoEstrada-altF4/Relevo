@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { describe, mock, test } from 'node:test';
+import { after, describe, mock, test } from 'node:test';
+import { crearPool } from '../../src/bd.ts';
 import type { ConsultaBd } from '../../src/bd.ts';
-import { debeRevisar, iniciarReloj } from '../../src/revision/reloj.ts';
+import { debeRevisar, iniciarReloj, tocaRevisar } from '../../src/revision/reloj.ts';
 
 // Guatemala está en UTC−6 y no tiene horario de verano: las 06:00 locales son las 12:00 UTC.
 const ZONA = 'America/Guatemala';
@@ -70,5 +71,17 @@ describe('iniciarReloj', () => {
 
     assert.ok(llamadas >= 1, 'debía anotar el error');
     assert.equal(despues, llamadas);
+  });
+});
+
+// La lectura de la configuración y de la última corrida, con la base real. Se usa un día lejano
+// (2099) en el que nunca hubo corridas, así el resultado no depende de lo que haya en la base.
+describe('tocaRevisar', () => {
+  const pool = crearPool();
+  after(() => pool.end());
+
+  test('lee la hora y la zona de la configuración: antes de las 06:00 de Guatemala no, después sí', async () => {
+    assert.equal(await tocaRevisar(pool, hora('2099-01-01T11:59:00Z')), false);
+    assert.equal(await tocaRevisar(pool, hora('2099-01-01T12:00:00Z')), true);
   });
 });
