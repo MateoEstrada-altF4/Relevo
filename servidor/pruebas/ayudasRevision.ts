@@ -30,14 +30,25 @@ export async function crearAyudasRevision(pool: pg.Pool, usuarioId: number, pref
     return fila[0].d;
   }
 
+  function crearEquipoDePrueba(proximo?: string) {
+    return crearEquipo(pool, {
+      tipo: 'laptop',
+      numeroSerie: `${prefijos.serie}${randomUUID().slice(0, 8)}`,
+      proximoMantenimiento: proximo,
+    });
+  }
+
   async function nuevoEquipo(
     datos: { proximo?: string; estado?: 'prestado' | 'en_mantenimiento' | 'de_baja' } = {},
   ): Promise<number> {
-    const resultado = await crearEquipo(pool, {
-      tipo: 'laptop',
-      numeroSerie: `${prefijos.serie}${randomUUID().slice(0, 8)}`,
-      proximoMantenimiento: datos.proximo,
-    });
+    // El número de equipo se asigna solo (el mayor + 1) y crearEquipo reintenta UNA vez si otra
+    // alta simultánea eligió el mismo. Estas pruebas crean muchos equipos a la vez que otros
+    // archivos, así que aquí se insiste unas veces más antes de rendirse.
+    let resultado = await crearEquipoDePrueba(datos.proximo);
+    for (let intento = 0; intento < 5 && 'problema' in resultado; intento++) {
+      if (resultado.problema !== 'numero') break;
+      resultado = await crearEquipoDePrueba(datos.proximo);
+    }
     assert.ok('equipo' in resultado, JSON.stringify(resultado));
     const id = resultado.equipo.id;
     if (datos.estado === 'de_baja') {

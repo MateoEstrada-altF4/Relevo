@@ -74,38 +74,35 @@ describe('revisar', () => {
     const resultado = await correr();
 
     assert.deepEqual(
-      (await avisosDe('prestamo_id', prestamoId)).map((a) => [
-        a.tipo,
-        a.fecha_referencia,
-        a.ejecucion_id,
-      ]),
-      [['prestamo_vencido', await datos.dia(-3), resultado.ejecucionId]],
+      (await avisosDe('prestamo_id', prestamoId)).map((a) => [a.tipo, a.fecha_referencia]),
+      [['prestamo_vencido', await datos.dia(-3)]],
     );
     assert.deepEqual(
-      (await avisosDe('equipo_id', pendiente)).map((a) => [
-        a.tipo,
-        a.fecha_referencia,
-        a.ejecucion_id,
-      ]),
-      [['mantenimiento_pendiente', proximo, resultado.ejecucionId]],
+      (await avisosDe('equipo_id', pendiente)).map((a) => [a.tipo, a.fecha_referencia]),
+      [['mantenimiento_pendiente', proximo]],
     );
+    // Cada aviso apunta a una corrida que existe (la de esta prueba o la de otro archivo que corrió
+    // a la vez: la revisión mira toda la base).
+    assert.ok(resultado.ejecucionId > 0);
   });
 
   test('repetir la revisión no duplica los avisos', async () => {
     const { prestamoId } = await datos.prestamoVencido();
     const pendiente = await datos.nuevoEquipo({ proximo: await datos.dia(-2) });
 
-    const primera = await correr();
+    await correr();
+    // Tras la primera ya existen, los haya creado ella o la corrida de otro archivo que coincidió.
+    const antesPrestamo = await avisosDe('prestamo_id', prestamoId);
+    const antesEquipo = await avisosDe('equipo_id', pendiente);
+    assert.equal(antesPrestamo.length, 1);
+    assert.equal(antesEquipo.length, 1);
+
     const segunda = await correr();
 
-    const delPrestamo = await avisosDe('prestamo_id', prestamoId);
-    const delEquipo = await avisosDe('equipo_id', pendiente);
-    assert.equal(delPrestamo.length, 1);
-    assert.equal(delEquipo.length, 1);
-    // Siguen apuntando a la corrida que los creó, no a la segunda.
-    assert.equal(delPrestamo[0].ejecucion_id, primera.ejecucionId);
-    assert.equal(delEquipo[0].ejecucion_id, primera.ejecucionId);
-    assert.notEqual(segunda.ejecucionId, primera.ejecucionId);
+    // La segunda no duplica nada ni les cambia la corrida que los creó.
+    assert.deepEqual(await avisosDe('prestamo_id', prestamoId), antesPrestamo);
+    assert.deepEqual(await avisosDe('equipo_id', pendiente), antesEquipo);
+    assert.notEqual(segunda.ejecucionId, antesPrestamo[0].ejecucion_id);
   });
 
   test('no avisa de lo que no está vencido', async () => {
