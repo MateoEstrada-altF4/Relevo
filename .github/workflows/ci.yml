@@ -1,0 +1,116 @@
+# Integración continua: comprueba cada pull request a main y cada merge.
+#
+# - En un pull request a main corre el job "verificar": instala, revisa estilo y tipos, corre las
+#   pruebas del servidor (con una PostgreSQL de verdad) y del cliente, y compila. Es el check que
+#   se marca como obligatorio en la protección de main.
+# - En un push a main (un merge) corre el job "compilar": instala, revisa tipos y compila, para
+#   ver enseguida si lo que quedó en main no compila.
+
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# Si llega otro push a la misma rama, se cancela la corrida anterior (que ya no importa).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Solo lectura: el CI no necesita escribir nada en el repositorio.
+permissions:
+  contents: read
+
+env:
+  # El package-lock.json lo genera npm 11, que viene con Node 24. Con otra versión de Node,
+  # "npm ci" podría leer distinto el lockfile que en el equipo de desarrollo.
+  NODE_VERSION: '24'
+
+jobs:
+  verificar:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: relevo
+          POSTGRES_USER: relevo
+          POSTGRES_PASSWORD: relevo_ci
+          # Las fechas se guardan en UTC (igual que docker-compose.yml).
+          TZ: UTC
+        ports:
+          - 5432:5432
+        # Espera a que la base acepte conexiones antes de empezar los pasos.
+        options: >-
+          --health-cmd "pg_isready -U relevo -d relevo"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    # Las mismas variables de .env.example, con el puerto y la contraseña del servicio de arriba.
+    # Son valores de prueba que solo existen dentro de esta corrida.
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGDATABASE: relevo
+      PGUSER: relevo
+      PGPASSWORD: relevo_ci
+      SESION_SECRETO: secreto-solo-para-pruebas-de-integracion-continua
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Revisar el código (lint)
+        run: npm run lint
+
+      - name: Revisar el formato (Prettier)
+        run: npm run formato:revisar
+
+      - name: Revisar los tipos
+        run: npm run tipos
+
+      - name: Cargar el esquema en la base
+        run: |
+          psql -v ON_ERROR_STOP=1 -f Relevo-db/sql/01-esquema.sql
+          psql -v ON_ERROR_STOP=1 -c "alter database relevo set timezone to 'UTC'"
+
+      - name: Pruebas (servidor y cliente)
+        run: npm test
+
+      - name: Compilar
+        run: npm run build
+
+  compilar:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Revisar los tipos
+        run: npm run tipos
+
+      - name: Compilar
+        run: npm run build
