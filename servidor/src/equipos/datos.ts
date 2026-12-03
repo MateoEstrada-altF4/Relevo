@@ -344,6 +344,67 @@ export async function registrarMantenimiento(
   return { equipo, mantenimiento: { id: mantenimientoId, ...datos } };
 }
 
+// Un servicio del historial de un equipo, tal como lo ve la pantalla.
+export interface Mantenimiento {
+  id: number;
+  // DATE: viaja como "AAAA-MM-DD", sin hora ni zona (igual que las fechas del equipo).
+  fecha: string;
+  descripcion: string;
+  // Nombre de la cuenta que lo anotó.
+  registradoPor: string;
+  creadoEn: Date;
+}
+
+// Historial de mantenimientos de un equipo: el servicio más reciente primero. Si dos son del
+// mismo día, va antes el que se anotó después (id mayor). Devuelve null si el equipo no existe;
+// uno dado de baja sí conserva su historial. Un equipo sin servicios devuelve una lista vacía.
+export async function listarMantenimientos(
+  bd: ConsultaBd,
+  equipoId: number,
+): Promise<Mantenimiento[] | null> {
+  // Las columnas de mantenimiento y usuario vienen de un left join: si el equipo no tiene
+  // servicios, todas llegan nulas. El tipo lo dice, y el bucle de abajo las descarta.
+  const { rows } = await bd.query<{
+    id: number | null;
+    fecha: string | null;
+    descripcion: string | null;
+    registrado_por: string | null;
+    creado_en: Date | null;
+  }>(
+    `select m.id, m.fecha::text as fecha, m.descripcion, u.nombre as registrado_por, m.creado_en
+       from equipo e
+       left join mantenimiento m on m.equipo_id = e.id
+       left join usuario u on u.id = m.registrado_por
+      where e.id = $1
+      order by m.fecha desc, m.id desc`,
+    [equipoId],
+  );
+  // Con el left join, un equipo existente sin servicios da una fila con todo nulo; uno que no
+  // existe no da ninguna.
+  if (rows.length === 0) return null;
+  const servicios: Mantenimiento[] = [];
+  for (const fila of rows) {
+    // Revisar cada columna es lo que deja a TypeScript comprobar el armado del resultado.
+    if (
+      fila.id === null ||
+      fila.fecha === null ||
+      fila.descripcion === null ||
+      fila.registrado_por === null ||
+      fila.creado_en === null
+    ) {
+      continue;
+    }
+    servicios.push({
+      id: fila.id,
+      fecha: fila.fecha,
+      descripcion: fila.descripcion,
+      registradoPor: fila.registrado_por,
+      creadoEn: fila.creado_en,
+    });
+  }
+  return servicios;
+}
+
 export type ResultadoBaja = { equipo: Equipo } | { problema: 'no-existe' | 'de-baja' | 'prestado' };
 
 // Retira el equipo del inventario conservando sus registros. Si tiene un préstamo abierto

@@ -1,0 +1,15 @@
+{
+  "name": "e2e",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Pruebas de extremo a extremo: un navegador real contra el cliente compilado, el servidor y la base",
+  "scripts": {
+    "e2e": "playwright test",
+    "tipos": "tsc"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "^26.6.11"
+  }
+}

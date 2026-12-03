@@ -3,6 +3,9 @@
 # - En un pull request a main corre el job "verificar": instala, revisa estilo y tipos, corre las
 #   pruebas del servidor (con una PostgreSQL de verdad) y del cliente, y compila. Es el check que
 #   se marca como obligatorio en la protección de main.
+# - En un pull request a main corre también el job "e2e": un navegador real recorre las pantallas
+#   (el cliente compilado, el servidor y una PostgreSQL de verdad). Prueba lo que las pruebas de
+#   cada capa no ven: que las pantallas y el servidor trabajen bien juntos.
 # - En un push a main (un merge) corre el job "compilar": instala, revisa tipos y compila, para
 #   ver enseguida si lo que quedó en main no compila.
 
@@ -92,6 +95,81 @@ jobs:
 
       - name: Compilar
         run: npm run build
+
+  # Pruebas de extremo a extremo (carpeta e2e/). Es un job aparte de "verificar" para que corran
+  # a la vez y para poder marcarlo como obligatorio por separado en la protección de main.
+  e2e:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: relevo
+          POSTGRES_USER: relevo
+          POSTGRES_PASSWORD: relevo_ci
+          TZ: UTC
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U relevo -d relevo"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    # Valores de prueba que solo existen dentro de esta corrida. Las SEMILLA_PASSWORD_* son las
+    # contraseñas de las cuentas que crea la semilla, y con las que inician sesión las pruebas.
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGDATABASE: relevo
+      PGUSER: relevo
+      PGPASSWORD: relevo_ci
+      SESION_SECRETO: secreto-solo-para-pruebas-de-integracion-continua
+      SEMILLA_PASSWORD_ADMINISTRADOR: Admin-e2e-ci-7391
+      SEMILLA_PASSWORD_ENCARGADO: Encargado-e2e-ci-4852
+      SEMILLA_PASSWORD_USUARIO: Usuario-e2e-ci-2064
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      # Descarga el Chromium que corresponde a la versión de Playwright del package-lock.json,
+      # con las librerías del sistema que necesita.
+      - name: Instalar el navegador de las pruebas
+        run: npx playwright install --with-deps chromium
+
+      - name: Cargar el esquema en la base
+        run: |
+          psql -v ON_ERROR_STOP=1 -f Relevo-db/sql/01-esquema.sql
+          psql -v ON_ERROR_STOP=1 -c "alter database relevo set timezone to 'UTC'"
+
+      # Las pruebas usan el cliente compilado, como en producción.
+      - name: Compilar el cliente
+        run: npm run build
+
+      # Playwright arranca el servidor y el cliente, crea las cuentas con la semilla y corre los
+      # flujos (ver e2e/playwright.config.ts).
+      - name: Pruebas e2e
+        run: npm run e2e
+
+      # Si algo falla, el reporte trae la traza paso a paso (con capturas) de cada prueba.
+      - name: Guardar el reporte de las pruebas e2e
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: reporte-e2e
+          path: e2e/playwright-report/
+          retention-days: 7
 
   compilar:
     if: github.event_name == 'push'

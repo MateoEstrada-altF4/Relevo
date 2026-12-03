@@ -11,6 +11,7 @@ import {
   eliminarEquipo,
   enviarAMantenimiento,
   listarEquipos,
+  listarMantenimientos,
   listarTipos,
   registrarMantenimiento,
 } from './datos.ts';
@@ -73,6 +74,17 @@ export function crearRutasEquipos({ bd }: { bd: ConsultaBd }): Router {
       return;
     }
     res.json({ equipo });
+  });
+
+  // Historial de mantenimientos del equipo, el más reciente primero. Lo consulta el encargado
+  // (para decidir si mandar el equipo a servicio) y el administrador.
+  router.get('/:id/mantenimientos', consulta, conIdEquipo, async (_req, res) => {
+    const mantenimientos = await listarMantenimientos(bd, idDe(res));
+    if (!mantenimientos) {
+      res.status(404).json(NO_EXISTE);
+      return;
+    }
+    res.json({ mantenimientos });
   });
 
   router.post('/', cambio, async (req, res) => {
