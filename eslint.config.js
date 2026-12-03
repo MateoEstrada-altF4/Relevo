@@ -14,6 +14,7 @@ export default defineConfig([
       'servidor/**/*.ts',
       'cliente/vite.config.ts',
       'cliente/pruebas/**/*.ts',
+      'e2e/**/*.ts',
       'eslint.config.js',
     ],
     languageOptions: { globals: globals.node },

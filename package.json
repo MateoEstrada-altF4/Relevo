@@ -6,7 +6,8 @@
   "description": "Relevo: control de préstamos de equipo",
   "workspaces": [
     "servidor",
-    "cliente"
+    "cliente",
+    "e2e"
   ],
   "scripts": {
     "dev": "concurrently -n servidor,cliente -c blue,green \"npm run dev -w servidor\" \"npm run dev -w cliente\"",
@@ -20,7 +21,8 @@
     "lint:arreglar": "eslint . --fix",
     "formato": "prettier --write .",
     "formato:revisar": "prettier --check .",
-    "tipos": "npm run tipos --workspaces --if-present"
+    "tipos": "npm run tipos --workspaces --if-present",
+    "e2e": "npm run e2e -w e2e"
   },
   "engines": {
     "node": ">=22.18"

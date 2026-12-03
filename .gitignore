@@ -6,3 +6,7 @@ dist/
 # Carpetas que genera la app de escritorio de Postman
 .postman/
 /postman/
+
+# Resultados de las pruebas e2e (Playwright)
+e2e/playwright-report/
+e2e/test-results/
