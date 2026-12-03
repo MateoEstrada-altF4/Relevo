@@ -41,7 +41,8 @@ export default defineConfig({
     {
       command: 'node --env-file-if-exists=../.env src/index.ts',
       cwd: '../servidor',
-      env: { PUERTO: String(PUERTO_SERVIDOR) },
+      // Sin la revisión automática: ningún aviso nace solo mientras las pruebas los provocan.
+      env: { PUERTO: String(PUERTO_SERVIDOR), REVISION_AUTOMATICA: 'no' },
       url: `http://localhost:${PUERTO_SERVIDOR}/api/salud`,
       reuseExistingServer: !enCI,
       timeout: 30_000,

@@ -44,12 +44,20 @@ export interface EquipoCreado {
   nombre: string;
 }
 
+// La fecha de hoy (en UTC, como la valida el servidor) más o menos unos días: «AAAA-MM-DD».
+export function diaUtc(desdeHoy: number): string {
+  return new Date(Date.now() + desdeHoy * 864e5).toISOString().slice(0, 10);
+}
+
 // Crea un equipo nuevo por la API (como administrador). Cada prueba crea el suyo: así no depende
 // de lo que dejó otra, y su número (que asigna el servidor) lo distingue en las pantallas.
-export async function crearEquipo(request: APIRequestContext): Promise<EquipoCreado> {
+export async function crearEquipo(
+  request: APIRequestContext,
+  datos: { proximoMantenimiento?: string } = {},
+): Promise<EquipoCreado> {
   await sesionPorApi(request, 'administrador');
   const r = await request.post('/api/equipos', {
-    data: { tipo: 'laptop', numeroSerie: `e2e-${randomUUID().slice(0, 8)}` },
+    data: { tipo: 'laptop', numeroSerie: `e2e-${randomUUID().slice(0, 8)}`, ...datos },
   });
   expect(r.status(), 'crear el equipo').toBe(201);
   const { equipo } = (await r.json()) as { equipo: { id: number; numero: number } };
@@ -79,4 +87,30 @@ export async function darDeBaja(request: APIRequestContext, equipoId: number) {
   await sesionPorApi(request, 'administrador');
   const r = await request.post(`/api/equipos/${equipoId}/baja`, { data: { motivo: 'Prueba e2e' } });
   expect(r.status(), 'dar de baja el equipo').toBe(200);
+}
+
+// Presta un equipo por la API (como encargado) con una devolución que ya se pasó: salió hace 6 días
+// y debía volver hace 2, así que la revisión lo cuenta como vencido sea cual sea la zona horaria.
+// Devuelve el id del préstamo.
+export async function prestarVencido(
+  request: APIRequestContext,
+  equipoId: number,
+  persona: string,
+): Promise<number> {
+  await sesionPorApi(request, 'encargado');
+  const r = await request.post('/api/prestamos', {
+    data: { equipoId, persona, fechaSalida: diaUtc(-6), fechaPrevista: diaUtc(-2) },
+  });
+  expect(r.status(), 'registrar el préstamo vencido').toBe(201);
+  const { prestamo } = (await r.json()) as { prestamo: { id: number } };
+  return prestamo.id;
+}
+
+// Registra la devolución de un préstamo por la API (como encargado), con la fecha de hoy.
+export async function devolverPrestamo(request: APIRequestContext, prestamoId: number) {
+  await sesionPorApi(request, 'encargado');
+  const r = await request.post(`/api/prestamos/${prestamoId}/devolucion`, {
+    data: { fechaDevolucion: diaUtc(0) },
+  });
+  expect(r.status(), 'registrar la devolución').toBe(200);
 }

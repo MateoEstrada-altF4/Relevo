@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { fechaHora } from '../src/auditoria.ts';
-import { textoContador, textoRetraso, textoUltimaRevision, urlDeAviso } from '../src/avisos.ts';
+import {
+  textoContador,
+  textoRetraso,
+  textoRevisionHecha,
+  textoUltimaRevision,
+  urlDeAviso,
+} from '../src/avisos.ts';
 
 // Cómo se cuenta cada aviso en pantalla: con valores sueltos, sin React.
 describe('textoRetraso', () => {
@@ -61,5 +67,13 @@ describe('urlDeAviso', () => {
     const aviso = { tipo: 'mantenimiento_pendiente' as const, prestamo: null };
     assert.equal(urlDeAviso(aviso, 'administrador'), '/equipos');
     assert.equal(urlDeAviso(aviso, 'encargado'), '/inventario');
+  });
+});
+
+describe('textoRevisionHecha', () => {
+  test('dice cuántos avisos nuevos salieron, en singular o plural', () => {
+    assert.equal(textoRevisionHecha(0), 'Revisión hecha: 0 avisos nuevos');
+    assert.equal(textoRevisionHecha(1), 'Revisión hecha: 1 aviso nuevo');
+    assert.equal(textoRevisionHecha(4), 'Revisión hecha: 4 avisos nuevos');
   });
 });

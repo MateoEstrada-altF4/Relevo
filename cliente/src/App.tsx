@@ -6,6 +6,8 @@ import CambiarPassword from './CambiarPassword.tsx';
 import { Centrado } from './components/formulario.tsx';
 import PanelEstado from './components/PanelEstado.tsx';
 import Auditoria from './Auditoria.tsx';
+import Avisos from './Avisos.tsx';
+import { ProveedorAvisos } from './AvisosContexto.tsx';
 import Equipos from './Equipos.tsx';
 import Inventario from './Inventario.tsx';
 import Login from './Login.tsx';
@@ -28,8 +30,7 @@ function temaDe(sesion: Sesion): 'neutro' | Rol {
 // recibe ruta, así que su dirección lleva al inicio de ese rol.
 const CONTENIDO: Record<RutaSeccion, (usuario: UsuarioSesion) => ReactNode> = {
   '/auditoria': () => <Auditoria />,
-  // Provisional: la pantalla de Avisos llega en la tarea siguiente.
-  '/avisos': () => <p>Avisos</p>,
+  '/avisos': (usuario) => <Avisos usuario={usuario} />,
   '/equipos': () => <Equipos />,
   '/inventario': () => <Inventario />,
   '/prestamos': (usuario) => <SeccionPrestamos usuario={usuario} />,
@@ -104,9 +105,11 @@ function AppConSesion({
 }) {
   if (usuario.rol !== 'usuario') {
     return (
-      <Shell usuario={usuario} cerrarSesion={cerrarSesion}>
-        <RutasConBarraLateral usuario={usuario} />
-      </Shell>
+      <ProveedorAvisos>
+        <Shell usuario={usuario} cerrarSesion={cerrarSesion}>
+          <RutasConBarraLateral usuario={usuario} />
+        </Shell>
+      </ProveedorAvisos>
     );
   }
   return (

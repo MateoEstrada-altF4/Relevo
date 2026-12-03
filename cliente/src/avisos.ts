@@ -66,3 +66,8 @@ export function urlDeAviso(aviso: Pick<Aviso, 'tipo' | 'prestamo'>, rol: Rol): s
   if (aviso.tipo === 'prestamo_vencido' && aviso.prestamo) return `/prestamos/${aviso.prestamo.id}`;
   return rol === 'administrador' ? '/equipos' : '/inventario';
 }
+
+// Lo que dice el botón «Revisar ahora» al terminar: cuántos avisos nuevos salieron.
+export function textoRevisionHecha(avisosCreados: number): string {
+  return `Revisión hecha: ${avisosCreados} ${avisosCreados === 1 ? 'aviso nuevo' : 'avisos nuevos'}`;
+}
