@@ -8,7 +8,11 @@ import { crearApp } from '../../src/app.ts';
 import { crearPool } from '../../src/bd.ts';
 import { borrarUsuariosDePrueba, crearUsuarioDePrueba } from '../ayudas.ts';
 
-const ETIQUETA = 'usuarios';
+// Etiqueta propia: usuarios.test.ts usa 'usuarios' y, al terminar, borra todas las cuentas
+// "prueba-usuarios-%". Los archivos de prueba corren en paralelo contra la misma base, así que
+// con la misma etiqueta borraría las cuentas de este archivo a mitad de un test (401 al azar).
+// No debe empezar con "usuarios-": ese patrón también la alcanzaría.
+const ETIQUETA = 'registro';
 const LIMITE_ALTO = { maximo: 1000, ventanaMs: 60_000 };
 const PASSWORD_TEMPORAL = 'Temporal-12345';
 
