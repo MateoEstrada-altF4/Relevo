@@ -158,6 +158,7 @@ En desarrollo, el cliente reenvía las llamadas a `/api` hacia el servidor, así
 |---------|----------|
 | `npm run dev` | Arranca cliente y servidor con recarga automática |
 | `npm test` | Corre las pruebas del servidor y del cliente |
+| `npm run e2e` | Corre las pruebas de extremo a extremo con un navegador real (ver [Pruebas](#pruebas)) |
 | `npm run bd:pruebas` | Corre las pruebas del esquema de la base |
 | `npm run bd:semilla` | Crea (o restablece) una cuenta de desarrollo por rol |
 | `npm run build` | Genera el cliente para producción en `cliente/dist` |
@@ -233,6 +234,13 @@ npm run bd:pruebas
 ```
 
 Pruebas del esquema: intentan romper cada regla del diccionario de datos y comprueban que la base lo impide. Corren en una transacción que termina en `ROLLBACK`, así que no dejan datos.
+
+```bash
+npm run build
+npm run e2e
+```
+
+Pruebas de extremo a extremo (carpeta `e2e/`, con Playwright): un navegador real recorre las pantallas del cliente compilado contra el servidor y la base de verdad. Cubren el inicio de sesión, un préstamo y su devolución, enviar un equipo a mantenimiento y registrarlo, y el historial de mantenimiento (con servicios, vacío, con error y de un equipo de baja). Necesitan el cliente compilado (`npm run build`), la base con el esquema y las tres variables `SEMILLA_PASSWORD_*` (con ellas crean las cuentas). Playwright arranca solo el servidor y el cliente en los puertos 3200 y 4173. Antes de la primera vez hace falta el navegador: `npx playwright install chromium`, o `E2E_CANAL=chrome` para usar el Chrome ya instalado. Escriben datos (equipos y préstamos), así que conviene apuntarlas a una base de pruebas (`PGDATABASE`) y no a la de desarrollo. En el CI corren en el job `e2e` de cada pull request.
 
 Pendiente de cubrir en los siguientes issues: permisos por rol en cada ruta de negocio (equipos, préstamos, etc.), rechazo de préstamos duplicados desde el servidor (incluso concurrentes), repetición de la revisión sin duplicar avisos y el recorrido completo de crear, consultar, corregir, eliminar con motivo y devolver.
 
