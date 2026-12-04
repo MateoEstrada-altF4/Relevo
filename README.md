@@ -75,12 +75,14 @@ Quien recibe un equipo no necesita cuenta: solo la tiene si entra al sistema con
 2. Busca préstamos cuya fecha prevista ya pasó y mantenimientos pendientes (equipos disponibles o prestados con el próximo mantenimiento de hoy o anterior). «Hoy» es la fecha en la zona configurada.
 3. Crea **un solo aviso** por préstamo o mantenimiento y fecha; un índice único evita duplicados aunque la revisión se repita.
 4. Cada corrida queda anotada en `ejecucion_revision` (cuándo fue, qué encontró y cuántos avisos creó).
-5. El aviso se resuelve al registrar la devolución o el mantenimiento (pendiente: Issue #15). Mientras tanto la lista solo muestra los avisos cuyo problema sigue siendo real.
-6. Si la ejecución falla, se registra el error y la siguiente vuelve a buscar todos los vencidos. No se reintenta hasta el día siguiente (el reintento es del Issue #15).
+5. El aviso se resuelve al devolver el préstamo (`resuelto_en`) o al registrar un mantenimiento que mueve el calendario del equipo (`resuelto_en` y `mantenimiento_id`), en la misma operación. Anotar tarde un mantenimiento viejo, o con la misma fecha del último y sin frecuencia, no mueve el calendario y no resuelve nada. Además la lista solo muestra los avisos cuyo problema sigue siendo real (por ejemplo, un equipo dado de baja o una fecha corregida).
+6. Si la ejecución falla, se registra el error y la revisión **del día siguiente** vuelve a buscar todos los vencidos (no se reintenta el mismo día). Una corrida «en curso» de más de 10 minutos (se cayó la conexión o se cerró el servidor a mitad) pasa a «fallida». Una corrida manual hecha antes de la hora configurada no cuenta como la del día: la programada corre igual.
 
 Condición: el servidor debe estar activo para que la revisión se ejecute. `REVISION_AUTOMATICA=no` apaga el reloj (lo usan las pruebas e2e).
 
 **Avisos en pantalla.** El encargado y el administrador ven la sección **Avisos** en la barra lateral, con un contador de los avisos abiertos que se ve desde cualquier pantalla. Cada fila lleva al préstamo o a la sección donde se atiende el mantenimiento. El administrador puede ejecutar la revisión a mano con **Revisar ahora** (`POST /api/avisos/revision`); repetirla no duplica nada. `GET /api/avisos` entrega la lista.
+
+**Si la última revisión falló,** la pantalla de Avisos lo dice arriba de todo, porque la lista puede estar incompleta. El administrador ve el error completo y el botón para reintentar; el encargado ve un aviso en palabras simples, sin detalles técnicos (el texto del error solo viaja al administrador). La franja desaparece cuando una revisión termina bien. La hora de «Última revisión» se muestra en la zona horaria configurada.
 
 ## Alcance
 
@@ -246,7 +248,7 @@ npm run e2e
 
 Pruebas de extremo a extremo (carpeta `e2e/`, con Playwright): un navegador real recorre las pantallas del cliente compilado contra el servidor y la base de verdad. Cubren el inicio de sesión, un préstamo y su devolución, enviar un equipo a mantenimiento y registrarlo, el historial de mantenimiento (con servicios, vacío, con error y de un equipo de baja) y los avisos de la revisión diaria (crearlos, el contador, repetir la revisión sin duplicar y que un préstamo devuelto desaparezca). Necesitan el cliente compilado (`npm run build`), la base con el esquema y las tres variables `SEMILLA_PASSWORD_*` (con ellas crean las cuentas). Playwright arranca solo el servidor y el cliente en los puertos 3200 y 4173. Antes de la primera vez hace falta el navegador: `npx playwright install chromium`, o `E2E_CANAL=chrome` para usar el Chrome ya instalado. Escriben datos (equipos y préstamos), así que conviene apuntarlas a una base de pruebas (`PGDATABASE`) y no a la de desarrollo. En el CI corren en el job `e2e` de cada pull request.
 
-Pendiente de cubrir en los siguientes issues: permisos por rol en cada ruta de negocio (equipos, préstamos, etc.), rechazo de préstamos duplicados desde el servidor (incluso concurrentes), repetición de la revisión sin duplicar avisos y el recorrido completo de crear, consultar, corregir, eliminar con motivo y devolver.
+Pendiente de cubrir en los siguientes issues: permisos por rol en cada ruta de negocio (equipos, préstamos, etc.), rechazo de préstamos duplicados desde el servidor (incluso concurrentes) y el recorrido completo de crear, consultar, corregir, eliminar con motivo y devolver.
 
 ## Plan de trabajo (propuesta)
 
