@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
+import express from 'express';
 import type pg from 'pg';
 import type { Rol } from '../../src/auth/usuarios.ts';
 import { crearApp } from '../../src/app.ts';
@@ -78,6 +79,8 @@ interface CapaExpress {
   route?: { path: string; methods: Record<string, boolean> };
   handle?: { stack?: CapaExpress[] };
   matchers?: Array<(ruta: string) => unknown>;
+  // `app.use(función)` sin ruta: Express lo marca así y vale para todo.
+  slash?: boolean;
 }
 
 // Dónde se montan los routers en app.ts. Un router nuevo que no esté aquí hace fallar la prueba.
@@ -91,7 +94,7 @@ const MONTAJES = [
   '/api/avisos',
 ];
 
-function rutasDeExpress(app: unknown): string[] {
+function rutasDeExpress(app: unknown, montajes: string[] = MONTAJES): string[] {
   const pila = (app as { router: { stack: CapaExpress[] } }).router.stack;
   const encontradas: string[] = [];
   for (const capa of pila) {
@@ -102,11 +105,23 @@ function rutasDeExpress(app: unknown): string[] {
       continue;
     }
     const interna = capa.handle?.stack;
-    if (!interna) continue; // un middleware cualquiera (json, cookies…)
-    const prefijo = MONTAJES.find((p) => capa.matchers?.some((m) => m(p)));
+    if (!interna) {
+      // Un middleware de la app. Los generales (json, cookies, el 404 final de /api) valen para
+      // cualquier ruta de /api; uno atado a OTRA ruta (app.use('/api/exportar', …)) sería una
+      // puerta sin candado que esta prueba no ve: se rechaza.
+      const generalDeApi =
+        capa.slash === true || (capa.matchers?.some((m) => m('/api/cualquier-cosa')) ?? true);
+      assert.ok(generalDeApi, 'hay un manejador montado en la app, fuera de los routers');
+      continue;
+    }
+    const prefijo = montajes.find((p) => capa.matchers?.some((m) => m(p)));
     assert.ok(prefijo, 'hay un router montado en una ruta que la prueba no conoce');
     for (const hija of interna) {
-      if (!hija.route) continue;
+      if (!hija.route) {
+        // Un router dentro de otro (router.use('/x', otro)) tiene rutas que aquí no se leen.
+        assert.ok(!hija.handle?.stack, `hay un router anidado en ${prefijo}`);
+        continue;
+      }
       for (const metodo of Object.keys(hija.route.methods)) {
         const sufijo = hija.route.path === '/' ? '' : hija.route.path;
         encontradas.push(`${metodo.toUpperCase()} ${prefijo}${sufijo}`);
@@ -135,7 +150,7 @@ describe('permisos de la API: cada ruta contra cada rol, con la base real', () =
   }
 
   async function llamar(r: RutaDeLaApi, cookie?: string): Promise<number> {
-    const respuesta = await fetch(`${url}${r.ruta.replace(':id', ID_QUE_NO_EXISTE)}`, {
+    const respuesta = await fetch(`${url}${r.ruta.replaceAll(':id', ID_QUE_NO_EXISTE)}`, {
       method: r.metodo,
       headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
       body: r.metodo === 'GET' ? undefined : '{}',
@@ -235,5 +250,44 @@ describe('permisos de la API: cada ruta contra cada rol, con la base real', () =
       body: JSON.stringify({ email: cuenta.email, password: cuenta.password }),
     });
     assert.equal(r.status, 401);
+  });
+});
+
+// El recorrido de arriba tiene que gritar ante lo que no sabe leer, no saltárselo: si no, una ruta
+// añadida «por un lado raro» saldría sin candado y la prueba de cobertura seguiría en verde.
+describe('rutasDeExpress: lo que no reconoce hace fallar la prueba', () => {
+  test('lee las rutas de un router montado', () => {
+    const app = express();
+    const router = express.Router();
+    router.get('/', (_req, res) => res.end());
+    router.post('/:id/baja', (_req, res) => res.end());
+    app.use('/api/equipos', router);
+    assert.deepEqual(rutasDeExpress(app, ['/api/equipos']).sort(), [
+      'GET /api/equipos',
+      'POST /api/equipos/:id/baja',
+    ]);
+  });
+
+  test('un router anidado dentro de otro no pasa en silencio', () => {
+    const app = express();
+    const router = express.Router();
+    const anidado = express.Router();
+    anidado.get('/csv', (_req, res) => res.end());
+    router.use('/exportar', anidado);
+    app.use('/api/equipos', router);
+    assert.throws(() => rutasDeExpress(app, ['/api/equipos']), /anidado/);
+  });
+
+  test('un manejador montado directo en la app, fuera de los routers, no pasa en silencio', () => {
+    const app = express();
+    app.use('/api/exportar', (_req, res) => res.end());
+    assert.throws(() => rutasDeExpress(app, ['/api/equipos']), /fuera de los routers/);
+  });
+
+  test('el 404 final de /api y los middleware sin ruta propia sí se aceptan', () => {
+    const app = express();
+    app.use(express.json());
+    app.use('/api', (_req, res) => res.status(404).end());
+    assert.deepEqual(rutasDeExpress(app, ['/api/equipos']), []);
   });
 });

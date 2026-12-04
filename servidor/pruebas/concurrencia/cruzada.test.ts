@@ -59,14 +59,7 @@ describe('operaciones distintas a la vez sobre lo mismo, con la base real', () =
   after(async () => {
     servidor.close();
     const equipos = `select id from equipo where numero_serie like '${PREFIJO_SERIE}%'`;
-    // Un préstamo eliminado ya no existe: su auditoría se reconoce por el equipo que guardó.
-    await pool.query(
-      `delete from auditoria where accion = 'eliminar_prestamo'
-          and (datos->>'equipo_id')::int in (${equipos})`,
-    );
-    await pool.query(
-      `delete from auditoria where registro_id in (select id from prestamo where equipo_id in (${equipos}))`,
-    );
+    // La auditoría de estas pruebas es toda de cuentas «cruzada»: la borra borrarUsuariosDePrueba.
     await pool.query(`delete from prestamo where equipo_id in (${equipos})`);
     await pool.query(`delete from mantenimiento where equipo_id in (${equipos})`);
     await pool.query(`delete from equipo where numero_serie like '${PREFIJO_SERIE}%'`);
@@ -184,7 +177,41 @@ describe('operaciones distintas a la vez sobre lo mismo, con la base real', () =
     }
   });
 
-  test('revisar y devolver a la vez: la lista de avisos no muestra lo ya devuelto', async () => {
+  test('devolver y eliminar a la vez: gana una y la otra recibe 404 o 409, sin 5xx', async () => {
+    for (let ronda = 0; ronda < RONDAS; ronda++) {
+      const prestamo = await prestar();
+      const [devolucion, eliminacion] = await Promise.all([
+        pedir('POST', `/api/prestamos/${prestamo.id}/devolucion`, 'encargado', {
+          fechaDevolucion: dia(0),
+        }),
+        pedir('DELETE', `/api/prestamos/${prestamo.id}`, 'administrador', { motivo: 'Error' }),
+      ]);
+      sinError5xx(devolucion, eliminacion);
+      // Exactamente una de las dos se lleva el préstamo abierto; la otra ya lo encuentra cambiado.
+      const ganaLaDevolucion = devolucion.estado === 200;
+      const ganaLaEliminacion = eliminacion.estado === 200;
+      assert.notEqual(
+        ganaLaDevolucion,
+        ganaLaEliminacion,
+        `${devolucion.estado} y ${eliminacion.estado}`,
+      );
+      if (ganaLaDevolucion) assert.ok([404, 409].includes(eliminacion.estado));
+      else assert.ok([404, 409].includes(devolucion.estado));
+
+      const { rows } = await pool.query<{ devuelto: boolean }>(
+        `select fecha_devolucion is not null as devuelto from prestamo where id = $1`,
+        [prestamo.id],
+      );
+      assert.equal(rows.length, ganaLaDevolucion ? 1 : 0);
+      if (ganaLaDevolucion) assert.equal(rows[0].devuelto, true);
+      assert.equal(
+        await contarAuditoria('eliminar_prestamo', 'registro_id', prestamo.id),
+        ganaLaEliminacion ? 1 : 0,
+      );
+    }
+  });
+
+  test('revisar y devolver a la vez: ninguna da error y la lista no muestra lo devuelto', async () => {
     for (let ronda = 0; ronda < RONDAS; ronda++) {
       const prestamo = await prestar(true);
       const [devolucion, corrida] = await Promise.all([
@@ -197,8 +224,9 @@ describe('operaciones distintas a la vez sobre lo mismo, con la base real', () =
       sinError5xx(devolucion);
       assert.equal(devolucion.estado, 200, JSON.stringify(devolucion.cuerpo));
 
-      // La lista es lo que ve la gente. En la base puede quedar, por una carrera rara y conocida,
-      // un aviso viejo abierto de algo ya devuelto; la lista lo esconde, y eso es lo que se exige.
+      // Lo que se exige es lo que ve la gente (la lista no cuenta lo devuelto, gane quien gane) y que
+      // ninguna de las dos falle. Lo que quede en la base NO se exige: por una carrera rara y
+      // conocida puede quedar un aviso viejo abierto de algo ya devuelto, y la lista lo esconde.
       const lista = await pedir('GET', '/api/avisos', 'administrador');
       assert.equal(lista.estado, 200);
       const avisos = (lista.cuerpo as { avisos: Array<{ prestamo?: { id: number } }> }).avisos;

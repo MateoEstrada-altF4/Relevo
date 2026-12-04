@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { diaUtc, iniciarSesion } from './ayudas.ts';
+import { diaUtc, iniciarSesion, NOMBRE_DE } from './ayudas.ts';
 
 // El recorrido completo de la vida de un préstamo, con las pantallas reales y varias personas:
 // el administrador da de alta el equipo; el encargado lo presta, lo consulta, corrige la fecha,
@@ -95,6 +95,10 @@ test('el recorrido completo: crear, consultar, corregir, eliminar con motivo y d
   await expect(usuario.getByRole('link', { name: 'Préstamos' })).toHaveCount(0);
   await expect(usuario.getByRole('link', { name: 'Equipos' })).toHaveCount(0);
   await usuario.goto('/prestamos');
+  // Primero algo POSITIVO: la sesión cargó y la dirección lo devolvió al inicio. Sin esto, «no hay
+  // encabezado» se cumpliría en el primer instante, antes de que la página termine de cargar.
+  await expect(usuario.getByText(NOMBRE_DE.usuario).first()).toBeVisible();
+  await expect(usuario).toHaveURL(/\/$/);
   await expect(usuario.getByRole('heading', { level: 1, name: 'Préstamos' })).toHaveCount(0);
   await contextoUsuario.close();
 });
