@@ -2,7 +2,13 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { pedir } from './api.ts';
 import { useAvisosCompartidos } from './AvisosContexto.tsx';
-import { textoRetraso, textoRevisionHecha, textoUltimaRevision, urlDeAviso } from './avisos.ts';
+import {
+  franjaDeFalla,
+  textoRetraso,
+  textoRevisionHecha,
+  textoUltimaRevision,
+  urlDeAviso,
+} from './avisos.ts';
 import type { Aviso } from './avisos.ts';
 import { Alerta, Boton, ErrorConReintento, Titulo } from './components/Controles.tsx';
 import { Icono } from './components/Iconos.tsx';
@@ -44,11 +50,16 @@ export default function Avisos({ usuario }: { usuario: UsuarioSesion }) {
       await recargar();
     } else {
       setErrorRevision(respuesta.error);
+      // Una revisión que falla queda anotada como la última corrida (fallida): se vuelve a pedir la
+      // lista para que la franja y la línea de «Última revisión» lo digan, en vez de seguir
+      // mostrando la corrida anterior como si todo estuviera bien.
+      await recargar();
     }
     setRevisando(false);
   }
 
   const lista = carga.estado === 'listo' ? carga.datos : null;
+  const franja = franjaDeFalla(usuario.rol, lista?.ultimaRevision ?? null);
 
   return (
     <>
@@ -78,8 +89,23 @@ export default function Avisos({ usuario }: { usuario: UsuarioSesion }) {
       )}
       <Alerta mensaje={errorRevision} />
 
+      {/* Si la última revisión falló, la lista puede estar incompleta: se dice ARRIBA de todo. */}
+      {franja &&
+        (franja.nivel === 'error' ? (
+          <Alerta mensaje={franja.texto} />
+        ) : (
+          <p
+            role="status"
+            className="m-0 rounded-lg border border-rl-aviso bg-rl-aviso/40 px-3.5 py-3 text-sm text-rl-tinta"
+          >
+            {franja.texto}
+          </p>
+        ))}
+
       {lista && (
-        <p className="m-0 text-sm text-rl-suave">{textoUltimaRevision(lista.ultimaRevision)}</p>
+        <p className="m-0 text-sm text-rl-suave">
+          {textoUltimaRevision(lista.ultimaRevision, lista.zonaHoraria)}
+        </p>
       )}
 
       {carga.estado === 'cargando' && <p className="m-0 text-rl-suave">Cargando los avisos…</p>}

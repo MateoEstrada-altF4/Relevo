@@ -8,7 +8,7 @@ import { crearApp } from '../../src/app.ts';
 import { crearPool } from '../../src/bd.ts';
 import { revisar } from '../../src/revision/revisar.ts';
 import { borrarUsuariosDePrueba, crearUsuarioDePrueba } from '../ayudas.ts';
-import { crearAyudasRevision, TIPO_DE_PRUEBA } from '../ayudasRevision.ts';
+import { borrarCorridasDePrueba, crearAyudasRevision, TIPO_DE_PRUEBA } from '../ayudasRevision.ts';
 
 const ETIQUETA = 'avisos';
 const LIMITE_ALTO = { maximo: 1000, ventanaMs: 60_000 };
@@ -28,8 +28,15 @@ interface AvisoDeLista {
 interface Cuerpo {
   avisos?: AvisoDeLista[];
   total?: number;
-  ultimaRevision?: { iniciadoEn: string; estado: string; avisosCreados: number } | null;
+  ultimaRevision?: {
+    iniciadoEn: string;
+    estado: string;
+    avisosCreados: number;
+    error: string | null;
+  } | null;
+  zonaHoraria?: string;
   ejecucion?: {
+    id: number;
     prestamosVencidos: number;
     mantenimientosPendientes: number;
     avisosCreados: number;
@@ -72,13 +79,7 @@ describe('/api/avisos con la base de datos real', () => {
     servidor.close();
     await pool.query(`delete from prestamo where id = any($1::int[])`, [datos.prestamos]);
     await pool.query(`delete from equipo where numero_serie like '${PREFIJO_SERIE}%'`);
-    // Las corridas que dejaron avisos de otras pruebas se quedan: la base no deja borrarlas.
-    await pool.query(
-      `delete from ejecucion_revision e
-        where e.id = any($1::int[])
-          and not exists (select 1 from aviso a where a.ejecucion_id = e.id)`,
-      [ejecuciones],
-    );
+    await borrarCorridasDePrueba(pool, ejecuciones);
     await pool.query(`delete from persona where nombre like '${PREFIJO_PERSONA}%'`);
     await borrarUsuariosDePrueba(pool, ETIQUETA);
     await pool.end();
@@ -101,6 +102,14 @@ describe('/api/avisos con la base de datos real', () => {
     });
     const texto = await r.text();
     return { estado: r.status, cuerpo: (texto ? JSON.parse(texto) : null) as Cuerpo | null };
+  }
+
+  // Ejecuta la revisión a mano (como lo hace el botón) y recuerda la corrida para borrarla al
+  // terminar: la crea el servidor, no la prueba.
+  async function revisarAMano(cookie: string) {
+    const r = await pedir('POST', '/api/avisos/revision', cookie);
+    if (r.cuerpo?.ejecucion) ejecuciones.push(r.cuerpo.ejecucion.id);
+    return r;
   }
 
   async function correr() {
@@ -143,10 +152,7 @@ describe('/api/avisos con la base de datos real', () => {
 
     test('el administrador los ve y ejecuta la revisión', async () => {
       assert.equal((await pedir('GET', '/api/avisos', cookies.administrador)).estado, 200);
-      assert.equal(
-        (await pedir('POST', '/api/avisos/revision', cookies.administrador)).estado,
-        200,
-      );
+      assert.equal((await revisarAMano(cookies.administrador)).estado, 200);
     });
   });
 
@@ -264,16 +270,75 @@ describe('/api/avisos con la base de datos real', () => {
     });
   });
 
+  describe('cuando la última revisión falló', () => {
+    const TEXTO_DEL_ERROR = 'relation "tabla_secreta" does not exist (prueba)';
+
+    // Una corrida fallida que es la más reciente (una hora en el futuro) mientras dura la
+    // comprobación; se borra siempre al terminar.
+    async function conCorridaFallida(comprobar: () => Promise<void>) {
+      const { rows } = await pool.query<{ id: number }>(
+        `insert into ejecucion_revision (estado, iniciado_en, finalizado_en, error)
+         values ('fallida', now() + interval '1 hour', now() + interval '1 hour', $1)
+         returning id`,
+        [TEXTO_DEL_ERROR],
+      );
+      try {
+        await comprobar();
+      } finally {
+        await pool.query('delete from ejecucion_revision where id = $1', [rows[0].id]);
+      }
+    }
+
+    test('el administrador recibe el error completo', async () => {
+      await conCorridaFallida(async () => {
+        const { cuerpo } = await pedir('GET', '/api/avisos', cookies.administrador);
+
+        assert.equal(cuerpo?.ultimaRevision?.estado, 'fallida');
+        assert.equal(cuerpo?.ultimaRevision?.error, TEXTO_DEL_ERROR);
+      });
+    });
+
+    test('el encargado sabe que falló, pero no recibe el texto del error en ninguna parte', async () => {
+      await conCorridaFallida(async () => {
+        const { cuerpo } = await pedir('GET', '/api/avisos', cookies.encargado);
+
+        assert.equal(cuerpo?.ultimaRevision?.estado, 'fallida');
+        assert.equal(cuerpo?.ultimaRevision?.error, null);
+        assert.ok(!JSON.stringify(cuerpo).includes('tabla_secreta'));
+      });
+    });
+
+    test('una corrida correcta no trae error, ni para el administrador', async () => {
+      await correr();
+      const { cuerpo } = await pedir('GET', '/api/avisos', cookies.administrador);
+      // Otra prueba puede haber hecho después una corrida fallida: solo se mira que, si es
+      // correcta, no traiga error.
+      if (cuerpo?.ultimaRevision?.estado === 'correcta') {
+        assert.equal(cuerpo.ultimaRevision.error, null);
+      }
+    });
+  });
+
+  describe('la zona horaria', () => {
+    test('viaja la de la configuración, para los dos roles', async () => {
+      for (const rol of ['administrador', 'encargado'] as const) {
+        const { cuerpo } = await pedir('GET', '/api/avisos', cookies[rol]);
+        assert.equal(cuerpo?.zonaHoraria, 'America/Guatemala', rol);
+      }
+    });
+  });
+
   describe('revisar a mano', () => {
     test('el administrador la ejecuta y repetirla no duplica', async () => {
       const { equipoId, prestamoId } = await datos.prestamoVencido();
 
-      const primera = await pedir('POST', '/api/avisos/revision', cookies.administrador);
-      const segunda = await pedir('POST', '/api/avisos/revision', cookies.administrador);
+      const primera = await revisarAMano(cookies.administrador);
+      const segunda = await revisarAMano(cookies.administrador);
 
       assert.equal(primera.estado, 200);
-      const { prestamosVencidos, mantenimientosPendientes, avisosCreados } =
+      const { id, prestamosVencidos, mantenimientosPendientes, avisosCreados } =
         primera.cuerpo?.ejecucion ?? {};
+      assert.equal(typeof id, 'number');
       assert.equal(typeof prestamosVencidos, 'number');
       assert.equal(typeof mantenimientosPendientes, 'number');
       assert.equal(typeof avisosCreados, 'number');

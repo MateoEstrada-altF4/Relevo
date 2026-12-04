@@ -17,12 +17,17 @@ export interface UltimaRevision {
   iniciadoEn: Date;
   estado: 'en_curso' | 'correcta' | 'fallida';
   avisosCreados: number;
+  // El mensaje de la base puede traer nombres de tablas o de restricciones: solo se entrega al
+  // administrador (ver `conErrorCompleto`). Para los demás es siempre null.
+  error: string | null;
 }
 
 export interface ListaAvisos {
   avisos: Aviso[];
   total: number;
   ultimaRevision: UltimaRevision | null;
+  // La zona horaria de la revisión (tabla configuracion), para mostrar su hora como corresponde.
+  zonaHoraria: string;
 }
 
 interface FilaAviso {
@@ -40,10 +45,13 @@ interface FilaAviso {
 // Los avisos abiertos cuyo problema SIGUE siendo real, del más atrasado al menos. Un aviso se
 // guarda una vez y no cambia; lo que cambia es el mundo: el préstamo se devolvió, se corrigió su
 // fecha, el equipo se mandó a mantenimiento o a baja. Esa comprobación va en la propia consulta,
-// así la lista nunca muestra algo ya atendido (marcar el aviso como resuelto, `resuelto_en`, es
-// del siguiente Issue). La fecha de hoy es la de la zona de la tabla configuracion, como en la
+// así la lista nunca muestra algo ya atendido, también cuando el aviso no se marca como resuelto
+// (equipo dado de baja, fecha corregida; devolver o mantener sí lo marcan, `resuelto_en`). La fecha de hoy es la de la zona de la tabla configuracion, como en la
 // revisión.
-export async function listarAvisos(bd: ConsultaBd): Promise<ListaAvisos> {
+export async function listarAvisos(
+  bd: ConsultaBd,
+  opciones: { conErrorCompleto: boolean },
+): Promise<ListaAvisos> {
   const { rows } = await bd.query<FilaAviso>(
     `with hoy as (
        select (now() at time zone zona_horaria)::date as dia from configuracion
@@ -76,9 +84,13 @@ export async function listarAvisos(bd: ConsultaBd): Promise<ListaAvisos> {
     iniciado_en: Date;
     estado: UltimaRevision['estado'];
     avisos_creados: number;
+    error: string | null;
   }>(
-    `select iniciado_en, estado, avisos_creados from ejecucion_revision
+    `select iniciado_en, estado, avisos_creados, error from ejecucion_revision
       order by iniciado_en desc, id desc limit 1`,
+  );
+  const { rows: configuracion } = await bd.query<{ zona_horaria: string }>(
+    `select zona_horaria from configuracion`,
   );
   const avisos = rows.map((fila) => ({
     id: fila.id,
@@ -98,7 +110,9 @@ export async function listarAvisos(bd: ConsultaBd): Promise<ListaAvisos> {
           iniciadoEn: ultima.iniciado_en,
           estado: ultima.estado,
           avisosCreados: ultima.avisos_creados,
+          error: opciones.conErrorCompleto ? ultima.error : null,
         }
       : null,
+    zonaHoraria: configuracion[0].zona_horaria,
   };
 }

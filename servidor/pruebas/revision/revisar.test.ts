@@ -3,10 +3,11 @@ import { after, before, describe, test } from 'node:test';
 import type pg from 'pg';
 import { crearPool } from '../../src/bd.ts';
 import type { ConsultaBd } from '../../src/bd.ts';
+import { debeRevisar } from '../../src/revision/reloj.ts';
 import { revisar } from '../../src/revision/revisar.ts';
 import type { ResultadoRevision } from '../../src/revision/revisar.ts';
 import { borrarUsuariosDePrueba, crearUsuarioDePrueba } from '../ayudas.ts';
-import { crearAyudasRevision } from '../ayudasRevision.ts';
+import { borrarCorridasDePrueba, crearAyudasRevision } from '../ayudasRevision.ts';
 
 const ETIQUETA = 'revision';
 // Los equipos y las personas de prueba llevan estos prefijos para poder borrarlos.
@@ -39,13 +40,7 @@ describe('revisar', () => {
   after(async () => {
     await pool.query(`delete from prestamo where id = any($1::int[])`, [datos.prestamos]);
     await pool.query(`delete from equipo where numero_serie like '${PREFIJO_SERIE}%'`);
-    // Las corridas que dejaron avisos de otras pruebas se quedan: la base no deja borrarlas.
-    await pool.query(
-      `delete from ejecucion_revision e
-        where e.id = any($1::int[])
-          and not exists (select 1 from aviso a where a.ejecucion_id = e.id)`,
-      [ejecuciones],
-    );
+    await borrarCorridasDePrueba(pool, ejecuciones);
     await pool.query(`delete from persona where nombre like '${PREFIJO_PERSONA}%'`);
     await borrarUsuariosDePrueba(pool, ETIQUETA);
     await pool.end();
@@ -217,6 +212,43 @@ describe('revisar', () => {
 
   // Si alguien elimina un préstamo (o un equipo) justo mientras corre la revisión, esa fila ya no
   // debe avisarse: la corrida termina bien en vez de fallar por la llave foránea del aviso.
+  test('después de una corrida que falló, la del día siguiente avisa lo que quedó pendiente', async () => {
+    const { prestamoId } = await datos.prestamoVencido();
+    const fallaAlAvisar: ConsultaBd = {
+      query: ((texto: string, valores?: unknown[]) =>
+        texto.includes('insert into aviso')
+          ? Promise.reject(new Error('boom'))
+          : pool.query(texto, valores)) as ConsultaBd['query'],
+    };
+    await assert.rejects(revisar(fallaAlAvisar), /boom/);
+    const { rows } = await pool.query<{ id: number; iniciado_en: Date }>(
+      `select id, iniciado_en from ejecucion_revision
+        where estado = 'fallida' and error like '%boom%' order by id desc limit 1`,
+    );
+    ejecuciones.push(rows[0].id);
+    // La corrida fallida no creó ningún aviso (su sentencia se deshizo entera) ...
+    const { rows: suyos } = await pool.query<{ n: number }>(
+      'select count(*)::int as n from aviso where ejecucion_id = $1',
+      [rows[0].id],
+    );
+    assert.equal(suyos[0].n, 0);
+
+    // ... pero mañana a las 09:00 de Guatemala la de hoy ya no cuenta, y toca revisar otra vez ...
+    const mañana = new Date(`${await datos.dia(1)}T15:00:00Z`);
+    assert.equal(
+      debeRevisar({
+        ahora: mañana,
+        horaRevision: '06:00',
+        zona: 'America/Guatemala',
+        ultimaCorrida: rows[0].iniciado_en,
+      }),
+      true,
+    );
+    // ... y esa revisión encuentra y avisa lo que había quedado pendiente.
+    await correr();
+    assert.equal((await avisosDe('prestamo_id', prestamoId)).length, 1);
+  });
+
   test('un préstamo eliminado mientras corre la revisión no hace fallar la corrida', async () => {
     const { prestamoId } = await datos.prestamoVencido();
     const otraConexion = await pool.connect();

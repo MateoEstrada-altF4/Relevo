@@ -331,7 +331,19 @@ export async function registrarMantenimiento(
               end,
               actualizado_en = now()
          from objetivo o
-        where e.id = o.id)
+        where e.id = o.id
+       returning e.proximo_mantenimiento as nuevo_proximo),
+     -- Los avisos de «mantenimiento pendiente» de este equipo se resuelven solo si el mantenimiento
+     -- movió su calendario: su próximo mantenimiento cambió (o quedó vacío). Si se anota tarde algo
+     -- viejo, o con la misma fecha del último y sin frecuencia, el próximo queda igual, el problema
+     -- sigue siendo real y resolver el aviso lo escondería para siempre (la clave única impide
+     -- crear otro con esa misma fecha).
+     resueltos as (
+       update aviso
+          set resuelto_en = now(), mantenimiento_id = (select id from nuevo)
+        where equipo_id = $1 and tipo = 'mantenimiento_pendiente' and resuelto_en is null
+          and exists (select 1 from nuevo)
+          and fecha_referencia is distinct from (select nuevo_proximo from cambio))
      select (select id from nuevo) as id`,
     [id, usuarioId, datos.fecha, datos.descripcion],
   );

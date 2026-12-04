@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { fechaHora } from '../src/auditoria.ts';
 import {
+  fechaHoraEn,
+  franjaDeFalla,
   textoContador,
   textoRetraso,
   textoRevisionHecha,
@@ -41,18 +42,66 @@ describe('textoContador', () => {
   });
 });
 
+describe('fechaHoraEn', () => {
+  test('da el día y la hora en la zona pedida, no en la del navegador', () => {
+    const iniciadoEn = '2026-12-03T12:00:00.000Z';
+    assert.equal(fechaHoraEn(iniciadoEn, 'America/Guatemala'), '3 dic 2026, 06:00');
+    assert.equal(fechaHoraEn(iniciadoEn, 'UTC'), '3 dic 2026, 12:00');
+    // Cerca de la medianoche el día también cambia con la zona.
+    assert.equal(fechaHoraEn('2026-12-04T05:59:00.000Z', 'America/Guatemala'), '3 dic 2026, 23:59');
+  });
+});
+
 describe('textoUltimaRevision', () => {
+  const zona = 'America/Guatemala';
+
   test('sin ninguna corrida dice que todavía no se ha revisado', () => {
-    assert.equal(textoUltimaRevision(null), 'Aún no se ha revisado');
+    assert.equal(textoUltimaRevision(null, zona), 'Aún no se ha revisado');
   });
 
-  test('con una corrida dice cuándo fue y cómo salió', () => {
+  test('con una corrida dice cuándo fue (en la zona de la revisión) y cómo salió', () => {
     const iniciadoEn = '2026-12-03T12:00:00.000Z';
     const texto = (estado: 'correcta' | 'fallida' | 'en_curso') =>
-      textoUltimaRevision({ iniciadoEn, estado, avisosCreados: 2 });
-    assert.equal(texto('correcta'), `Última revisión: ${fechaHora(iniciadoEn)} · correcta`);
+      textoUltimaRevision({ iniciadoEn, estado, avisosCreados: 2, error: null }, zona);
+    assert.equal(texto('correcta'), 'Última revisión: 3 dic 2026, 06:00 · correcta');
     assert.match(texto('fallida'), /fallida$/);
     assert.match(texto('en_curso'), /en curso$/);
+  });
+});
+
+describe('franjaDeFalla', () => {
+  const corrida = (estado: 'correcta' | 'fallida' | 'en_curso', error: string | null) => ({
+    iniciadoEn: '2026-12-03T12:00:00.000Z',
+    estado,
+    avisosCreados: 0,
+    error,
+  });
+
+  test('el administrador ve el error y cómo reintentar', () => {
+    const franja = franjaDeFalla('administrador', corrida('fallida', 'boom'));
+    assert.equal(franja?.nivel, 'error');
+    assert.match(franja?.texto ?? '', /boom/);
+    assert.match(franja?.texto ?? '', /Revisar ahora/);
+  });
+
+  test('el encargado ve un texto simple, sin el detalle técnico', () => {
+    const franja = franjaDeFalla('encargado', corrida('fallida', 'boom'));
+    assert.equal(franja?.nivel, 'aviso');
+    assert.equal(
+      franja?.texto,
+      'La última revisión falló, así que esta lista puede estar incompleta. Avisa al administrador.',
+    );
+    assert.ok(!franja?.texto.includes('boom'));
+  });
+
+  test('si el administrador no recibió detalle, igual se le avisa', () => {
+    assert.match(franjaDeFalla('administrador', corrida('fallida', null))?.texto ?? '', /falló/);
+  });
+
+  test('no hay franja si la última revisión salió bien, sigue en curso o no existe', () => {
+    assert.equal(franjaDeFalla('administrador', corrida('correcta', null)), null);
+    assert.equal(franjaDeFalla('encargado', corrida('en_curso', null)), null);
+    assert.equal(franjaDeFalla('administrador', null), null);
   });
 });
 

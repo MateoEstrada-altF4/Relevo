@@ -35,10 +35,11 @@ function segundosDe(hora: string): number {
 }
 
 // ¿Toca revisar ahora? Sí cuando, en la zona de la revisión, la hora local ya alcanzó la
-// configurada y todavía no hubo ninguna corrida ese mismo día local. Una corrida de cualquier
-// estado cuenta (también la fallida: el reintento es otro asunto, y mañana vuelve a buscar todo).
-// Ese mismo chequeo sirve de recuperación: si el servidor estuvo apagado a las 06:00 y arranca a
-// las 09:00, revisa al arrancar.
+// configurada y todavía no hubo ninguna corrida de ESE día local **a la hora configurada o después**.
+// Una corrida de cualquier estado cuenta (también la fallida: el reintento es el del día siguiente),
+// pero una corrida manual anterior a la hora (a las 05:30, por ejemplo) no: no debe impedir la
+// programada de las 06:00. Ese mismo chequeo sirve de recuperación: si el servidor estuvo apagado a
+// las 06:00 y arranca a las 09:00, revisa al arrancar.
 export function debeRevisar(entrada: {
   ahora: Date;
   horaRevision: string;
@@ -48,7 +49,10 @@ export function debeRevisar(entrada: {
   const { ahora, horaRevision, zona, ultimaCorrida } = entrada;
   const local = enZona(ahora, zona);
   if (local.segundos < segundosDe(horaRevision)) return false;
-  return ultimaCorrida === null || enZona(ultimaCorrida, zona).dia !== local.dia;
+  if (ultimaCorrida === null) return true;
+  const corrida = enZona(ultimaCorrida, zona);
+  const cuentaComoDeHoy = corrida.dia === local.dia && corrida.segundos >= segundosDe(horaRevision);
+  return !cuentaComoDeHoy;
 }
 
 // Lee la hora y la zona configuradas y la última corrida, y decide con debeRevisar.
@@ -67,6 +71,21 @@ export async function tocaRevisar(bd: ConsultaBd, ahora: Date): Promise<boolean>
   });
 }
 
+// Una corrida «en curso» de hace más de `minutos` (10 por defecto) se quedó a medias: se cayó la
+// conexión o se cerró el servidor mientras corría. Se cierra como «fallida» para que la base y la
+// pantalla digan la verdad en vez de «en curso» todo el día. Devuelve cuántas cerró.
+export async function cerrarCorridasAtascadas(bd: ConsultaBd, minutos = 10): Promise<number> {
+  const { rows } = await bd.query<{ id: number }>(
+    `update ejecucion_revision
+        set estado = 'fallida', finalizado_en = now(),
+            error = 'La revisión no terminó (se interrumpió)'
+      where estado = 'en_curso' and iniciado_en < now() - make_interval(mins => $1::int)
+      returning id`,
+    [minutos],
+  );
+  return rows.length;
+}
+
 // El reloj de la revisión diaria: cada minuto pregunta si ya toca y, si sí, revisa. No hay que
 // calcular «la próxima vez» (se descuadraría si el equipo se suspende). Una vuelta no empieza si la
 // anterior sigue en marcha, y cualquier error se anota en el registro del servidor sin tumbarlo.
@@ -82,6 +101,7 @@ export function iniciarReloj(
     enCurso = true;
     void (async () => {
       try {
+        await cerrarCorridasAtascadas(bd);
         if (await tocaRevisar(bd, ahora())) await revisar(bd);
       } catch (error) {
         console.error('Revisión diaria:', mensajeDe(error));
