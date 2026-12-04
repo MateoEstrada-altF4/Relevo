@@ -1,4 +1,3 @@
-import { fechaHora } from './auditoria.ts';
 import { fechaCorta } from './formato.ts';
 import type { Rol } from './useSesion.ts';
 
@@ -20,12 +19,16 @@ export interface UltimaRevision {
   iniciadoEn: string;
   estado: EstadoRevision;
   avisosCreados: number;
+  // El mensaje de error de una corrida fallida. Solo llega al administrador; para los demás es null.
+  error: string | null;
 }
 
 export interface ListaAvisos {
   avisos: Aviso[];
   total: number;
   ultimaRevision: UltimaRevision | null;
+  // La zona horaria de la revisión: su hora se muestra en ella, no en la del navegador.
+  zonaHoraria: string;
 }
 
 // Cuánto lleva atrasado un aviso: «7 días tarde» (préstamo), «toca hoy» o «venció el 28 nov»
@@ -54,10 +57,51 @@ const TEXTO_ESTADO: Record<EstadoRevision, string> = {
   en_curso: 'en curso',
 };
 
+// «3 dic 2026, 06:00»: el día y la hora de un instante en una zona horaria. Intl hace la cuenta de la
+// zona, así la hora no depende de la del navegador de quien mira.
+export function fechaHoraEn(iso: string, zona: string): string {
+  const partes = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: zona,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+      .formatToParts(new Date(iso))
+      .map(({ type, value }) => [type, value]),
+  );
+  return `${fechaCorta(`${partes.year}-${partes.month}-${partes.day}`)}, ${partes.hour}:${partes.minute}`;
+}
+
 // «Última revisión: 3 dic 2026, 06:00 · correcta», o que todavía no hubo ninguna.
-export function textoUltimaRevision(ultima: UltimaRevision | null): string {
+export function textoUltimaRevision(ultima: UltimaRevision | null, zona: string): string {
   if (ultima === null) return 'Aún no se ha revisado';
-  return `Última revisión: ${fechaHora(ultima.iniciadoEn)} · ${TEXTO_ESTADO[ultima.estado]}`;
+  return `Última revisión: ${fechaHoraEn(ultima.iniciadoEn, zona)} · ${TEXTO_ESTADO[ultima.estado]}`;
+}
+
+// La franja que avisa de una revisión fallida, distinta según el rol. El administrador ve el error
+// y cómo reintentar; el encargado solo sabe que la lista puede estar incompleta (el detalle técnico
+// no le llega). Sin franja si la última revisión salió bien, sigue en curso o no existe.
+export function franjaDeFalla(
+  rol: Rol,
+  ultima: UltimaRevision | null,
+): { nivel: 'error' | 'aviso'; texto: string } | null {
+  if (ultima === null || ultima.estado !== 'fallida') return null;
+  if (rol === 'administrador') {
+    const detalle = ultima.error ?? 'sin detalle';
+    return {
+      nivel: 'error',
+      texto: `La última revisión falló: ${detalle}. Pulsa «Revisar ahora» para reintentar.`,
+    };
+  }
+  return {
+    nivel: 'aviso',
+    texto:
+      'La última revisión falló, así que esta lista puede estar incompleta. Avisa al administrador.',
+  };
 }
 
 // A dónde lleva un aviso: un préstamo vencido, a su detalle; un mantenimiento pendiente, a la
