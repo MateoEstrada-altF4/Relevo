@@ -74,6 +74,8 @@ export async function tocaRevisar(bd: ConsultaBd, ahora: Date): Promise<boolean>
 // Una corrida «en curso» de hace más de `minutos` (10 por defecto) se quedó a medias: se cayó la
 // conexión o se cerró el servidor mientras corría. Se cierra como «fallida» para que la base y la
 // pantalla digan la verdad en vez de «en curso» todo el día. Devuelve cuántas cerró.
+// Los 10 minutos son una estimación: una corrida legítima más lenta queda marcada como fallida, y
+// `revisar` la corrige a «correcta» (y sin error) cuando por fin termina.
 export async function cerrarCorridasAtascadas(bd: ConsultaBd, minutos = 10): Promise<number> {
   const { rows } = await bd.query<{ id: number }>(
     `update ejecucion_revision

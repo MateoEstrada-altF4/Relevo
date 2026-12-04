@@ -74,7 +74,7 @@ export async function revisar(bd: ConsultaBd): Promise<ResultadoRevision> {
     const { prestamos_vencidos, mantenimientos_pendientes, avisos_creados } = conteos[0];
     await bd.query(
       `update ejecucion_revision
-          set estado = 'correcta', finalizado_en = now(), prestamos_vencidos = $2,
+          set estado = 'correcta', finalizado_en = now(), error = null, prestamos_vencidos = $2,
               mantenimientos_pendientes = $3, avisos_creados = $4
         where id = $1`,
       [ejecucionId, prestamos_vencidos, mantenimientos_pendientes, avisos_creados],
