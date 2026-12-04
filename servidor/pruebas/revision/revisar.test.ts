@@ -3,6 +3,7 @@ import { after, before, describe, test } from 'node:test';
 import type pg from 'pg';
 import { crearPool } from '../../src/bd.ts';
 import type { ConsultaBd } from '../../src/bd.ts';
+import { debeRevisar } from '../../src/revision/reloj.ts';
 import { revisar } from '../../src/revision/revisar.ts';
 import type { ResultadoRevision } from '../../src/revision/revisar.ts';
 import { borrarUsuariosDePrueba, crearUsuarioDePrueba } from '../ayudas.ts';
@@ -217,6 +218,39 @@ describe('revisar', () => {
 
   // Si alguien elimina un préstamo (o un equipo) justo mientras corre la revisión, esa fila ya no
   // debe avisarse: la corrida termina bien en vez de fallar por la llave foránea del aviso.
+  test('después de una corrida que falló, la del día siguiente avisa lo que quedó pendiente', async () => {
+    const { prestamoId } = await datos.prestamoVencido();
+    const fallaAlAvisar: ConsultaBd = {
+      query: ((texto: string, valores?: unknown[]) =>
+        texto.includes('insert into aviso')
+          ? Promise.reject(new Error('boom'))
+          : pool.query(texto, valores)) as ConsultaBd['query'],
+    };
+    await assert.rejects(revisar(fallaAlAvisar), /boom/);
+    const { rows } = await pool.query<{ id: number; iniciado_en: Date }>(
+      `select id, iniciado_en from ejecucion_revision
+        where estado = 'fallida' and error like '%boom%' order by id desc limit 1`,
+    );
+    ejecuciones.push(rows[0].id);
+    // La corrida fallida no avisó nada de este préstamo ...
+    assert.equal((await avisosDe('prestamo_id', prestamoId)).length, 0);
+
+    // ... pero mañana a las 09:00 de Guatemala la de hoy ya no cuenta, y toca revisar otra vez ...
+    const mañana = new Date(`${await datos.dia(1)}T15:00:00Z`);
+    assert.equal(
+      debeRevisar({
+        ahora: mañana,
+        horaRevision: '06:00',
+        zona: 'America/Guatemala',
+        ultimaCorrida: rows[0].iniciado_en,
+      }),
+      true,
+    );
+    // ... y esa revisión encuentra y avisa lo que había quedado pendiente.
+    await correr();
+    assert.equal((await avisosDe('prestamo_id', prestamoId)).length, 1);
+  });
+
   test('un préstamo eliminado mientras corre la revisión no hace fallar la corrida', async () => {
     const { prestamoId } = await datos.prestamoVencido();
     const otraConexion = await pool.connect();

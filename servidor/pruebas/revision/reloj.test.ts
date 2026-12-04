@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { after, describe, mock, test } from 'node:test';
 import { crearPool } from '../../src/bd.ts';
 import type { ConsultaBd } from '../../src/bd.ts';
-import { debeRevisar, iniciarReloj, tocaRevisar } from '../../src/revision/reloj.ts';
+import {
+  cerrarCorridasAtascadas,
+  debeRevisar,
+  iniciarReloj,
+  tocaRevisar,
+} from '../../src/revision/reloj.ts';
 
 // Guatemala está en UTC−6 y no tiene horario de verano: las 06:00 locales son las 12:00 UTC.
 const ZONA = 'America/Guatemala';
@@ -53,6 +58,28 @@ describe('debeRevisar', () => {
   });
 });
 
+describe('debeRevisar (corrida manual temprana)', () => {
+  const base = { horaRevision: '06:00', zona: ZONA };
+
+  test('una corrida manual anterior a la hora no cuenta como la del día', () => {
+    const ahora = hora('2026-12-03T12:00:00Z');
+    // 05:30 y 05:59:59 locales: todavía falta la programada de las 06:00.
+    assert.equal(
+      debeRevisar({ ...base, ahora, ultimaCorrida: hora('2026-12-03T11:30:00Z') }),
+      true,
+    );
+    assert.equal(
+      debeRevisar({ ...base, ahora, ultimaCorrida: hora('2026-12-03T11:59:59Z') }),
+      true,
+    );
+    // 06:00:10 local: ya es la corrida del día.
+    assert.equal(
+      debeRevisar({ ...base, ahora, ultimaCorrida: hora('2026-12-03T12:00:10Z') }),
+      false,
+    );
+  });
+});
+
 describe('iniciarReloj', () => {
   test('un fallo de la base se anota en el registro y no tumba el servidor', async () => {
     const avisos = mock.method(console, 'error', () => {});
@@ -83,5 +110,58 @@ describe('tocaRevisar', () => {
   test('lee la hora y la zona de la configuración: antes de las 06:00 de Guatemala no, después sí', async () => {
     assert.equal(await tocaRevisar(pool, hora('2099-01-01T11:59:00Z')), false);
     assert.equal(await tocaRevisar(pool, hora('2099-01-01T12:00:00Z')), true);
+  });
+});
+
+// Cerrar como fallidas las corridas que quedaron «en curso» (se cayó la conexión o se cerró el
+// servidor a mitad). Con la base real; cada prueba inserta sus corridas y las borra al terminar.
+describe('cerrarCorridasAtascadas', () => {
+  const pool = crearPool();
+  const ids: number[] = [];
+  after(async () => {
+    await pool.query('delete from ejecucion_revision where id = any($1::int[])', [ids]);
+    await pool.end();
+  });
+
+  async function corridaEnCurso(hace: string): Promise<number> {
+    const { rows } = await pool.query<{ id: number }>(
+      `insert into ejecucion_revision (estado, iniciado_en)
+       values ('en_curso', now() - $1::interval) returning id`,
+      [hace],
+    );
+    ids.push(rows[0].id);
+    return rows[0].id;
+  }
+
+  async function corrida(id: number) {
+    const { rows } = await pool.query<{
+      estado: string;
+      error: string | null;
+      finalizado_en: Date | null;
+    }>('select estado, error, finalizado_en from ejecucion_revision where id = $1', [id]);
+    return rows[0];
+  }
+
+  test('una corrida en curso de hace una hora pasa a fallida, con su mensaje', async () => {
+    const id = await corridaEnCurso('1 hour');
+
+    const cerradas = await cerrarCorridasAtascadas(pool);
+
+    assert.ok(cerradas >= 1);
+    const fila = await corrida(id);
+    assert.equal(fila.estado, 'fallida');
+    assert.equal(fila.error, 'La revisión no terminó (se interrumpió)');
+    assert.ok(fila.finalizado_en);
+  });
+
+  test('una corrida en curso de hace 5 minutos no se toca', async () => {
+    const id = await corridaEnCurso('5 minutes');
+
+    await cerrarCorridasAtascadas(pool);
+
+    const fila = await corrida(id);
+    assert.equal(fila.estado, 'en_curso');
+    assert.equal(fila.error, null);
+    assert.equal(fila.finalizado_en, null);
   });
 });
