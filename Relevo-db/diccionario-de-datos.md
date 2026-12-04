@@ -159,7 +159,7 @@ Restricciones:
 - No se puede borrar un equipo o un usuario que tenga mantenimientos.
 - Hay un índice en `equipo_id` y `fecha`.
 
-Al registrar un mantenimiento, el servidor actualiza las fechas del equipo, lo devuelve a disponible si estaba en_mantenimiento y resuelve el aviso pendiente.
+Al registrar un mantenimiento, el servidor actualiza las fechas del equipo, lo devuelve a disponible si estaba en_mantenimiento y resuelve el aviso pendiente **solo si el mantenimiento mueve el calendario del equipo** (su próximo mantenimiento cambia). Un mantenimiento anotado tarde, o con una fecha que no cambia el próximo, no resuelve el aviso: el problema sigue siendo real.
 
 ## solicitud
 

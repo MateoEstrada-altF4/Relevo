@@ -132,6 +132,21 @@ describe('resolver avisos al devolver y al mantener', () => {
     });
   });
 
+  describe('devolver otra vez, después', () => {
+    test('una segunda devolución no cambia la fecha en que se resolvió el aviso', async () => {
+      const { prestamoId } = await datos.prestamoVencido();
+      await correr();
+      assert.equal((await devolver(prestamoId)).estado, 200);
+      const primera = (await avisoDe('prestamo_id', prestamoId)).resuelto_en;
+      assert.ok(primera);
+      await new Promise((resolver) => setTimeout(resolver, 30));
+
+      assert.equal((await devolver(prestamoId)).estado, 409);
+
+      assert.deepEqual((await avisoDe('prestamo_id', prestamoId)).resuelto_en, primera);
+    });
+  });
+
   describe('al registrar un mantenimiento', () => {
     test('se resuelve el aviso del equipo y queda anotado cuál fue el mantenimiento', async () => {
       const equipoId = await datos.nuevoEquipo({ proximo: await datos.dia(-2) });

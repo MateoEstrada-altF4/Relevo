@@ -50,6 +50,10 @@ export default function Avisos({ usuario }: { usuario: UsuarioSesion }) {
       await recargar();
     } else {
       setErrorRevision(respuesta.error);
+      // Una revisión que falla queda anotada como la última corrida (fallida): se vuelve a pedir la
+      // lista para que la franja y la línea de «Última revisión» lo digan, en vez de seguir
+      // mostrando la corrida anterior como si todo estuviera bien.
+      await recargar();
     }
     setRevisando(false);
   }

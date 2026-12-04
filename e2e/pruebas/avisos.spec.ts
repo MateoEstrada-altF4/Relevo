@@ -96,3 +96,38 @@ test('si la revisión falló, el encargado lo sabe pero no ve el detalle técnic
   await expect(page.getByText('tabla_secreta')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Revisar ahora' })).toHaveCount(0);
 });
+
+test('si «Revisar ahora» falla, la pantalla deja de decir que la última revisión salió bien', async ({
+  page,
+}) => {
+  // Antes de pulsar, la última revisión es correcta; el servidor falla al ejecutarla y, desde ese
+  // momento, la última corrida es la fallida (como quedaría en la base).
+  let fallo = false;
+  await page.route('**/api/avisos', (ruta) =>
+    ruta.fulfill({
+      json: {
+        avisos: [],
+        total: 0,
+        zonaHoraria: 'America/Guatemala',
+        ultimaRevision: {
+          iniciadoEn: '2026-12-04T12:00:00.000Z',
+          estado: fallo ? 'fallida' : 'correcta',
+          avisosCreados: 0,
+          error: fallo ? ERROR_TECNICO : null,
+        },
+      },
+    }),
+  );
+  await page.route('**/api/avisos/revision', (ruta) => {
+    fallo = true;
+    return ruta.fulfill({ status: 500, json: { error: 'Error interno' } });
+  });
+  await iniciarSesion(page, 'administrador');
+  await page.getByRole('link', { name: /^Avisos/ }).click();
+  await expect(page.getByText('Última revisión: 4 dic 2026, 06:00 · correcta')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Revisar ahora' }).click();
+
+  await expect(page.getByText('Última revisión: 4 dic 2026, 06:00 · fallida')).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: ERROR_TECNICO })).toBeVisible();
+});

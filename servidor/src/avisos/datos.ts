@@ -45,8 +45,8 @@ interface FilaAviso {
 // Los avisos abiertos cuyo problema SIGUE siendo real, del más atrasado al menos. Un aviso se
 // guarda una vez y no cambia; lo que cambia es el mundo: el préstamo se devolvió, se corrigió su
 // fecha, el equipo se mandó a mantenimiento o a baja. Esa comprobación va en la propia consulta,
-// así la lista nunca muestra algo ya atendido (marcar el aviso como resuelto, `resuelto_en`, es
-// del siguiente Issue). La fecha de hoy es la de la zona de la tabla configuracion, como en la
+// así la lista nunca muestra algo ya atendido, también cuando el aviso no se marca como resuelto
+// (equipo dado de baja, fecha corregida; devolver o mantener sí lo marcan, `resuelto_en`). La fecha de hoy es la de la zona de la tabla configuracion, como en la
 // revisión.
 export async function listarAvisos(
   bd: ConsultaBd,
