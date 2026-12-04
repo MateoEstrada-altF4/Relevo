@@ -7,7 +7,7 @@ import { debeRevisar } from '../../src/revision/reloj.ts';
 import { revisar } from '../../src/revision/revisar.ts';
 import type { ResultadoRevision } from '../../src/revision/revisar.ts';
 import { borrarUsuariosDePrueba, crearUsuarioDePrueba } from '../ayudas.ts';
-import { crearAyudasRevision } from '../ayudasRevision.ts';
+import { borrarCorridasDePrueba, crearAyudasRevision } from '../ayudasRevision.ts';
 
 const ETIQUETA = 'revision';
 // Los equipos y las personas de prueba llevan estos prefijos para poder borrarlos.
@@ -40,13 +40,7 @@ describe('revisar', () => {
   after(async () => {
     await pool.query(`delete from prestamo where id = any($1::int[])`, [datos.prestamos]);
     await pool.query(`delete from equipo where numero_serie like '${PREFIJO_SERIE}%'`);
-    // Las corridas que dejaron avisos de otras pruebas se quedan: la base no deja borrarlas.
-    await pool.query(
-      `delete from ejecucion_revision e
-        where e.id = any($1::int[])
-          and not exists (select 1 from aviso a where a.ejecucion_id = e.id)`,
-      [ejecuciones],
-    );
+    await borrarCorridasDePrueba(pool, ejecuciones);
     await pool.query(`delete from persona where nombre like '${PREFIJO_PERSONA}%'`);
     await borrarUsuariosDePrueba(pool, ETIQUETA);
     await pool.end();
@@ -232,8 +226,12 @@ describe('revisar', () => {
         where estado = 'fallida' and error like '%boom%' order by id desc limit 1`,
     );
     ejecuciones.push(rows[0].id);
-    // La corrida fallida no avisó nada de este préstamo ...
-    assert.equal((await avisosDe('prestamo_id', prestamoId)).length, 0);
+    // La corrida fallida no creó ningún aviso (su sentencia se deshizo entera) ...
+    const { rows: suyos } = await pool.query<{ n: number }>(
+      'select count(*)::int as n from aviso where ejecucion_id = $1',
+      [rows[0].id],
+    );
+    assert.equal(suyos[0].n, 0);
 
     // ... pero mañana a las 09:00 de Guatemala la de hoy ya no cuenta, y toca revisar otra vez ...
     const mañana = new Date(`${await datos.dia(1)}T15:00:00Z`);

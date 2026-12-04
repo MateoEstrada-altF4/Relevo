@@ -21,8 +21,11 @@ export function crearRutasAvisos({ bd }: { bd: ConsultaBd }): Router {
   // Para ensayar o probar sin esperar a la hora de la revisión. Es seguro repetirla: los avisos
   // que ya existen no se duplican, y la respuesta dice cuántos se crearon de verdad.
   router.post('/revision', exigirRol('administrador'), async (_req, res) => {
-    const { prestamosVencidos, mantenimientosPendientes, avisosCreados } = await revisar(bd);
-    res.json({ ejecucion: { prestamosVencidos, mantenimientosPendientes, avisosCreados } });
+    const { ejecucionId, prestamosVencidos, mantenimientosPendientes, avisosCreados } =
+      await revisar(bd);
+    res.json({
+      ejecucion: { id: ejecucionId, prestamosVencidos, mantenimientosPendientes, avisosCreados },
+    });
   });
 
   return router;

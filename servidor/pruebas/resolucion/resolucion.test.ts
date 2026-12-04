@@ -8,7 +8,7 @@ import { crearApp } from '../../src/app.ts';
 import { crearPool } from '../../src/bd.ts';
 import { revisar } from '../../src/revision/revisar.ts';
 import { borrarUsuariosDePrueba, crearUsuarioDePrueba } from '../ayudas.ts';
-import { crearAyudasRevision } from '../ayudasRevision.ts';
+import { borrarCorridasDePrueba, crearAyudasRevision } from '../ayudasRevision.ts';
 
 const ETIQUETA = 'resolucion';
 const LIMITE_ALTO = { maximo: 1000, ventanaMs: 60_000 };
@@ -56,13 +56,7 @@ describe('resolver avisos al devolver y al mantener', () => {
         where equipo_id in (select id from equipo where numero_serie like '${PREFIJO_SERIE}%')`,
     );
     await pool.query(`delete from equipo where numero_serie like '${PREFIJO_SERIE}%'`);
-    // Las corridas que dejaron avisos de otras pruebas se quedan: la base no deja borrarlas.
-    await pool.query(
-      `delete from ejecucion_revision e
-        where e.id = any($1::int[])
-          and not exists (select 1 from aviso a where a.ejecucion_id = e.id)`,
-      [ejecuciones],
-    );
+    await borrarCorridasDePrueba(pool, ejecuciones);
     await pool.query(`delete from persona where nombre like '${PREFIJO_PERSONA}%'`);
     await borrarUsuariosDePrueba(pool, ETIQUETA);
     await pool.end();

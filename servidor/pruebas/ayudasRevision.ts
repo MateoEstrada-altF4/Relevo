@@ -121,3 +121,41 @@ export async function crearAyudasRevision(pool: pg.Pool, usuarioId: number, pref
 
   return { hoy, dia, nuevoEquipo, nuevoPrestamo, prestamoVencido, prestamos };
 }
+
+// Borra al terminar las corridas que creó una prueba, y los avisos que esas corridas dejaron.
+//
+// La revisión mira TODA la base, así que una corrida de prueba también crea avisos de préstamos y
+// equipos que no son de la prueba (datos de desarrollo, o filas de otro archivo de prueba que corre
+// a la vez). Los avisos de datos de desarrollo se borran: esos datos no son de la prueba y no deben
+// quedar con avisos suyos. Los avisos de filas de OTRO archivo de prueba (equipos cuyo número de
+// serie empieza por «prueba-») NO se tocan: ese archivo puede estar usándolos justo ahora, y
+// desaparecen solos cuando él borra su préstamo o su equipo. Una corrida que aún conserva avisos de
+// esas filas se queda (la base no deja borrarla).
+export async function borrarCorridasDePrueba(pool: pg.Pool, ids: number[]): Promise<void> {
+  let ejecuciones = [...ids];
+  await pool.query(
+    `delete from aviso a
+      where a.ejecucion_id = any($1::int[])
+        and not exists (
+          select 1 from equipo e
+           where e.id = coalesce(a.equipo_id, (select p.equipo_id from prestamo p where p.id = a.prestamo_id))
+             and e.numero_serie like 'prueba-%')`,
+    [ejecuciones],
+  );
+  // Las corridas que aún guardan avisos de filas de otro archivo de prueba se reintentan: ese otro
+  // archivo las borra al terminar y los avisos caen con ellas. Se espera hasta 30 s (la suite no
+  // dura más por esto: la marca el archivo más lento); pasado eso, la corrida se queda.
+  const limite = Date.now() + 30_000;
+  for (;;) {
+    const { rows } = await pool.query<{ id: number }>(
+      `delete from ejecucion_revision e
+        where e.id = any($1::int[])
+          and not exists (select 1 from aviso a where a.ejecucion_id = e.id)
+        returning e.id`,
+      [ejecuciones],
+    );
+    ejecuciones = ejecuciones.filter((id) => !rows.some((fila) => fila.id === id));
+    if (ejecuciones.length === 0 || Date.now() > limite) return;
+    await new Promise((resolver) => setTimeout(resolver, 500));
+  }
+}
