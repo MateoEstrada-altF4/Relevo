@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { exigirCuentaLista, exigirRol } from '../auth/middleware.ts';
+import { exigirCuentaLista, exigirRol, usuarioActual } from '../auth/middleware.ts';
 import type { ConsultaBd } from '../bd.ts';
 import { revisar } from '../revision/revisar.ts';
 import { listarAvisos } from './datos.ts';
@@ -11,8 +11,11 @@ export function crearRutasAvisos({ bd }: { bd: ConsultaBd }): Router {
   const router = Router();
   router.use(exigirCuentaLista(bd));
 
+  // El texto del error de una revisión fallida solo lo recibe el administrador: el mensaje de la
+  // base puede traer nombres de tablas o de restricciones. El encargado sabe que falló, nada más.
   router.get('/', exigirRol('encargado', 'administrador'), async (_req, res) => {
-    res.json(await listarAvisos(bd));
+    const conErrorCompleto = usuarioActual(res).rol === 'administrador';
+    res.json(await listarAvisos(bd, { conErrorCompleto }));
   });
 
   // Para ensayar o probar sin esperar a la hora de la revisión. Es seguro repetirla: los avisos

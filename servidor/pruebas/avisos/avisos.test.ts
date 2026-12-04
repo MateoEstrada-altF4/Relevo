@@ -28,7 +28,13 @@ interface AvisoDeLista {
 interface Cuerpo {
   avisos?: AvisoDeLista[];
   total?: number;
-  ultimaRevision?: { iniciadoEn: string; estado: string; avisosCreados: number } | null;
+  ultimaRevision?: {
+    iniciadoEn: string;
+    estado: string;
+    avisosCreados: number;
+    error: string | null;
+  } | null;
+  zonaHoraria?: string;
   ejecucion?: {
     prestamosVencidos: number;
     mantenimientosPendientes: number;
@@ -261,6 +267,64 @@ describe('/api/avisos con la base de datos real', () => {
 
       assert.equal((await enLista(enServicio)).length, 0);
       assert.equal((await enLista(deBaja)).length, 0);
+    });
+  });
+
+  describe('cuando la última revisión falló', () => {
+    const TEXTO_DEL_ERROR = 'relation "tabla_secreta" does not exist (prueba)';
+
+    // Una corrida fallida que es la más reciente (una hora en el futuro) mientras dura la
+    // comprobación; se borra siempre al terminar.
+    async function conCorridaFallida(comprobar: () => Promise<void>) {
+      const { rows } = await pool.query<{ id: number }>(
+        `insert into ejecucion_revision (estado, iniciado_en, finalizado_en, error)
+         values ('fallida', now() + interval '1 hour', now() + interval '1 hour', $1)
+         returning id`,
+        [TEXTO_DEL_ERROR],
+      );
+      try {
+        await comprobar();
+      } finally {
+        await pool.query('delete from ejecucion_revision where id = $1', [rows[0].id]);
+      }
+    }
+
+    test('el administrador recibe el error completo', async () => {
+      await conCorridaFallida(async () => {
+        const { cuerpo } = await pedir('GET', '/api/avisos', cookies.administrador);
+
+        assert.equal(cuerpo?.ultimaRevision?.estado, 'fallida');
+        assert.equal(cuerpo?.ultimaRevision?.error, TEXTO_DEL_ERROR);
+      });
+    });
+
+    test('el encargado sabe que falló, pero no recibe el texto del error en ninguna parte', async () => {
+      await conCorridaFallida(async () => {
+        const { cuerpo } = await pedir('GET', '/api/avisos', cookies.encargado);
+
+        assert.equal(cuerpo?.ultimaRevision?.estado, 'fallida');
+        assert.equal(cuerpo?.ultimaRevision?.error, null);
+        assert.ok(!JSON.stringify(cuerpo).includes('tabla_secreta'));
+      });
+    });
+
+    test('una corrida correcta no trae error, ni para el administrador', async () => {
+      await correr();
+      const { cuerpo } = await pedir('GET', '/api/avisos', cookies.administrador);
+      // Otra prueba puede haber hecho después una corrida fallida: solo se mira que, si es
+      // correcta, no traiga error.
+      if (cuerpo?.ultimaRevision?.estado === 'correcta') {
+        assert.equal(cuerpo.ultimaRevision.error, null);
+      }
+    });
+  });
+
+  describe('la zona horaria', () => {
+    test('viaja la de la configuración, para los dos roles', async () => {
+      for (const rol of ['administrador', 'encargado'] as const) {
+        const { cuerpo } = await pedir('GET', '/api/avisos', cookies[rol]);
+        assert.equal(cuerpo?.zonaHoraria, 'America/Guatemala', rol);
+      }
     });
   });
 
