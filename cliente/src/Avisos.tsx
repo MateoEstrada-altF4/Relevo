@@ -94,10 +94,7 @@ export default function Avisos({ usuario }: { usuario: UsuarioSesion }) {
         (franja.nivel === 'error' ? (
           <Alerta mensaje={franja.texto} />
         ) : (
-          <p
-            role="status"
-            className="m-0 rounded-lg border border-rl-aviso bg-rl-aviso/40 px-3.5 py-3 text-sm text-rl-tinta"
-          >
+          <p className="m-0 rounded-lg border border-rl-aviso bg-rl-aviso/40 px-3.5 py-3 text-sm text-rl-tinta">
             {franja.texto}
           </p>
         ))}
