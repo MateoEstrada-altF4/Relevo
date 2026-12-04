@@ -221,6 +221,8 @@ describe('operaciones distintas a la vez sobre lo mismo, con la base real', () =
         revisar(pool),
       ]);
       ejecuciones.push(corrida.ejecucionId);
+      // `revisar` mira TODA la base: si otro archivo de pruebas deja un préstamo vencido justo ahora,
+      // esta corrida también lo cuenta. Por eso NO se afirma nada sobre `avisosCreados` ni los conteos.
       sinError5xx(devolucion);
       assert.equal(devolucion.estado, 200, JSON.stringify(devolucion.cuerpo));
 

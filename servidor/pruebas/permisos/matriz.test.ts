@@ -46,6 +46,9 @@ const RUTAS: RutaDeLaApi[] = [
   { metodo: 'POST', ruta: '/api/usuarios', minimo: 'administrador' },
   { metodo: 'GET', ruta: '/api/auditoria', minimo: 'administrador' },
   { metodo: 'GET', ruta: '/api/avisos', minimo: 'staff' },
+  // Aquí solo se comprueba que a los demás se les cierra la puerta (la revisión correría de verdad
+  // sobre toda la base). Que el administrador SÍ entra lo prueba avisos.test.ts: «el administrador
+  // los ve y ejecuta la revisión» y «revisar a mano».
   { metodo: 'POST', ruta: '/api/avisos/revision', minimo: 'administrador', noEjecutar: true },
   { metodo: 'GET', ruta: '/api/equipos/tipos', minimo: 'staff' },
   { metodo: 'GET', ruta: '/api/equipos', minimo: 'staff' },
