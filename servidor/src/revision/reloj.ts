@@ -55,19 +55,25 @@ export function debeRevisar(entrada: {
   return !cuentaComoDeHoy;
 }
 
-// Lee la hora y la zona configuradas y la última corrida, y decide con debeRevisar.
-export async function tocaRevisar(bd: ConsultaBd, ahora: Date): Promise<boolean> {
-  const { rows: configuracion } = await bd.query<{ hora_revision: string; zona_horaria: string }>(
-    `select hora_revision::text as hora_revision, zona_horaria from configuracion`,
-  );
-  const { rows: corridas } = await bd.query<{ ultima: Date | null }>(
-    `select max(iniciado_en) as ultima from ejecucion_revision`,
+// Lee la hora y la zona configuradas, la última corrida y la hora actual, y decide con debeRevisar.
+// Todo sale de UNA consulta: así la decisión usa el mismo reloj que las demás cuentas de la base
+// (el reloj de Node puede ir distinto al de PostgreSQL). `ahora` solo se pasa en las pruebas.
+export async function tocaRevisar(bd: ConsultaBd, ahora?: Date): Promise<boolean> {
+  const { rows } = await bd.query<{
+    hora_revision: string;
+    zona_horaria: string;
+    ultima: Date | null;
+    ahora: Date;
+  }>(
+    `select hora_revision::text as hora_revision, zona_horaria,
+            (select max(iniciado_en) from ejecucion_revision) as ultima, now() as ahora
+       from configuracion`,
   );
   return debeRevisar({
-    ahora,
-    horaRevision: configuracion[0].hora_revision,
-    zona: configuracion[0].zona_horaria,
-    ultimaCorrida: corridas[0].ultima,
+    ahora: ahora ?? rows[0].ahora,
+    horaRevision: rows[0].hora_revision,
+    zona: rows[0].zona_horaria,
+    ultimaCorrida: rows[0].ultima,
   });
 }
 
@@ -96,7 +102,7 @@ export function iniciarReloj(
   bd: ConsultaBd,
   opciones: { cadaMs?: number; ahora?: () => Date } = {},
 ): () => void {
-  const { cadaMs = CADA_MINUTO_MS, ahora = () => new Date() } = opciones;
+  const { cadaMs = CADA_MINUTO_MS, ahora } = opciones;
   let enCurso = false;
   const temporizador = setInterval(() => {
     if (enCurso) return;
@@ -104,7 +110,7 @@ export function iniciarReloj(
     void (async () => {
       try {
         await cerrarCorridasAtascadas(bd);
-        if (await tocaRevisar(bd, ahora())) await revisar(bd);
+        if (await tocaRevisar(bd, ahora?.())) await revisar(bd);
       } catch (error) {
         console.error('Revisión diaria:', mensajeDe(error));
       } finally {
