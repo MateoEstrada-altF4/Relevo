@@ -41,17 +41,24 @@ export async function crearAyudasRevision(pool: pg.Pool, usuarioId: number, pref
     return fila[0].d;
   }
 
-  function crearEquipoDePrueba(proximo?: string) {
+  function crearEquipoDePrueba(proximo?: string, ultimo?: string, frecuencia?: number) {
     return crearEquipo(pool, {
       tipo: TIPO_DE_PRUEBA,
       numero: numeroAlAzar(),
       numeroSerie: `${prefijos.serie}${randomUUID().slice(0, 8)}`,
       proximoMantenimiento: proximo,
+      ultimoMantenimiento: ultimo,
+      frecuenciaMantenimientoMeses: frecuencia,
     });
   }
 
   async function nuevoEquipo(
-    datos: { proximo?: string; estado?: 'prestado' | 'en_mantenimiento' | 'de_baja' } = {},
+    datos: {
+      proximo?: string;
+      ultimo?: string;
+      frecuencia?: number;
+      estado?: 'prestado' | 'en_mantenimiento' | 'de_baja';
+    } = {},
   ): Promise<number> {
     // Si el número al azar ya existe (casi imposible), se prueba con otro.
     //
@@ -61,10 +68,11 @@ export async function crearAyudasRevision(pool: pg.Pool, usuarioId: number, pref
     // prueba (que mira toda la base) le crearía un aviso que esta prueba no espera.
     const conEstado = datos.estado !== undefined;
     const proximoAlCrear = conEstado ? undefined : datos.proximo;
-    let resultado = await crearEquipoDePrueba(proximoAlCrear);
+    const ultimoAlCrear = conEstado ? undefined : datos.ultimo;
+    let resultado = await crearEquipoDePrueba(proximoAlCrear, ultimoAlCrear, datos.frecuencia);
     for (let intento = 0; intento < 5 && 'problema' in resultado; intento++) {
       if (resultado.problema !== 'numero') break;
-      resultado = await crearEquipoDePrueba(proximoAlCrear);
+      resultado = await crearEquipoDePrueba(proximoAlCrear, ultimoAlCrear, datos.frecuencia);
     }
     assert.ok('equipo' in resultado, JSON.stringify(resultado));
     const id = resultado.equipo.id;

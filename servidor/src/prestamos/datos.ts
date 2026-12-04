@@ -464,7 +464,13 @@ export async function devolverPrestamo(
          returning equipo_id),
        libre as (
          update equipo e set estado = 'disponible', actualizado_en = now()
-           from cierre c where e.id = c.equipo_id and e.estado = 'prestado')
+           from cierre c where e.id = c.equipo_id and e.estado = 'prestado'),
+       -- El aviso de «préstamo vencido» deja de aplicar: se resuelve en esta misma sentencia, y
+       -- solo si el cierre ocurrió (una segunda devolución no cierra nada y no lo toca).
+       resueltos as (
+         update aviso set resuelto_en = now()
+          where prestamo_id = $1 and resuelto_en is null
+            and exists (select 1 from cierre))
        select equipo_id from cierre`,
       [id, datos.fechaDevolucion, usuarioId, datos.observaciones],
     );
