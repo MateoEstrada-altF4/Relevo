@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import { NavLink } from 'react-router';
 import { Icono, Logo } from './Iconos.tsx';
+import { useAvisosCompartidos } from '../AvisosContexto.tsx';
+import { textoContador } from '../avisos.ts';
 import { SECCIONES } from '../navegacion.ts';
 import { useSalir } from '../useSalir.ts';
 import { useSalud } from '../useSalud.ts';
@@ -30,6 +32,9 @@ export default function Shell({
 }) {
   // Si el cierre falla, la sesión sigue visible y se avisa debajo de los datos de la cuenta.
   const { error, saliendo, salir } = useSalir(cerrarSesion);
+  // Cuántos avisos hay abiertos: el número junto a «Avisos» se ve desde cualquier pantalla.
+  const { carga: avisos } = useAvisosCompartidos();
+  const totalAvisos = avisos.estado === 'listo' ? avisos.datos.total : 0;
   return (
     <div className="sistema-rl flex min-h-dvh flex-wrap bg-rl-fondo font-cuerpo text-[15px] leading-snug text-rl-tinta">
       <aside className="flex min-w-0 flex-[1_1_236px] flex-col border-r border-rl-linea bg-white">
@@ -42,6 +47,7 @@ export default function Shell({
               <li key={seccion.ruta}>
                 <NavLink
                   to={seccion.ruta}
+                  aria-label={seccion.ruta === '/avisos' ? textoContador(totalAvisos) : undefined}
                   className={({ isActive }) =>
                     `flex min-h-[50px] items-center gap-3 border-b border-rl-linea px-5 text-[14.5px] font-semibold ${
                       isActive ? 'bg-acento text-white' : 'text-rl-tinta hover:bg-rl-hover'
@@ -50,6 +56,14 @@ export default function Shell({
                 >
                   <Icono nombre={seccion.icono} />
                   {seccion.etiqueta}
+                  {seccion.ruta === '/avisos' && totalAvisos > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="ml-auto min-w-6 rounded-full bg-rl-aviso px-2 py-0.5 text-center text-xs font-bold text-rl-tinta"
+                    >
+                      {totalAvisos}
+                    </span>
+                  )}
                 </NavLink>
               </li>
             ))}

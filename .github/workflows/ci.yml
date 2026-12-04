@@ -121,6 +121,8 @@ jobs:
 
     # Valores de prueba que solo existen dentro de esta corrida. Las SEMILLA_PASSWORD_* son las
     # contraseñas de las cuentas que crea la semilla, y con las que inician sesión las pruebas.
+    # Son SOLO para el CI: no se reutilizan en ningún entorno real (ni en un .env ni en una base
+    # desplegada), para que nadie copie de aquí una contraseña.
     env:
       PGHOST: localhost
       PGPORT: 5432

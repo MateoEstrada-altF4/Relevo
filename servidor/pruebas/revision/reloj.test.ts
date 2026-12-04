@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { after, describe, mock, test } from 'node:test';
+import { crearPool } from '../../src/bd.ts';
+import type { ConsultaBd } from '../../src/bd.ts';
+import { debeRevisar, iniciarReloj, tocaRevisar } from '../../src/revision/reloj.ts';
+
+// Guatemala está en UTC−6 y no tiene horario de verano: las 06:00 locales son las 12:00 UTC.
+const ZONA = 'America/Guatemala';
+const hora = (iso: string) => new Date(iso);
+
+describe('debeRevisar', () => {
+  const base = { horaRevision: '06:00', zona: ZONA };
+
+  test('antes de la hora no revisa; a la hora sí', () => {
+    const sinCorridas = { ...base, ultimaCorrida: null };
+    assert.equal(debeRevisar({ ...sinCorridas, ahora: hora('2026-12-03T11:59:00Z') }), false);
+    assert.equal(debeRevisar({ ...sinCorridas, ahora: hora('2026-12-03T12:00:00Z') }), true);
+  });
+
+  test('si el servidor estuvo apagado a la hora, revisa al volver (recuperación)', () => {
+    const entrada = { ...base, ultimaCorrida: null, ahora: hora('2026-12-03T15:00:00Z') };
+    assert.equal(debeRevisar(entrada), true);
+  });
+
+  test('con una corrida de hoy no vuelve a revisar, y una de ayer no cuenta', () => {
+    const ahora = hora('2026-12-03T15:00:00Z');
+    assert.equal(
+      debeRevisar({ ...base, ahora, ultimaCorrida: hora('2026-12-03T12:00:10Z') }),
+      false,
+    );
+    assert.equal(
+      debeRevisar({ ...base, ahora, ultimaCorrida: hora('2026-12-02T12:00:00Z') }),
+      true,
+    );
+  });
+
+  test('el cambio de día es el de Guatemala, no el de UTC', () => {
+    // 05:30Z del día 3 todavía es el día 2 en Guatemala (23:30): hoy no hubo corrida.
+    const ayerTarde = { ...base, ahora: hora('2026-12-03T12:00:00Z') };
+    assert.equal(debeRevisar({ ...ayerTarde, ultimaCorrida: hora('2026-12-03T05:30:00Z') }), true);
+    // 05:59Z del día 4 todavía es el día 3 en Guatemala (23:59): la corrida de hoy ya cuenta.
+    const casiMedianoche = { ...base, ahora: hora('2026-12-04T05:59:00Z') };
+    assert.equal(
+      debeRevisar({ ...casiMedianoche, ultimaCorrida: hora('2026-12-03T12:00:00Z') }),
+      false,
+    );
+  });
+
+  test('acepta la hora con segundos, como la devuelve la base', () => {
+    const entrada = { ...base, horaRevision: '06:00:00', ultimaCorrida: null };
+    assert.equal(debeRevisar({ ...entrada, ahora: hora('2026-12-03T12:00:00Z') }), true);
+    assert.equal(debeRevisar({ ...entrada, ahora: hora('2026-12-03T11:59:59Z') }), false);
+  });
+});
+
+describe('iniciarReloj', () => {
+  test('un fallo de la base se anota en el registro y no tumba el servidor', async () => {
+    const avisos = mock.method(console, 'error', () => {});
+    const baseCaida = {
+      query: () => Promise.reject(new Error('sin base')),
+    } as unknown as ConsultaBd;
+
+    const detener = iniciarReloj(baseCaida, { cadaMs: 5 });
+    await new Promise((resolver) => setTimeout(resolver, 60));
+    detener();
+    const llamadas = avisos.mock.callCount();
+    // Detenido, ya no sigue vuelta tras vuelta (el espía sigue activo para comprobarlo).
+    await new Promise((resolver) => setTimeout(resolver, 30));
+    const despues = avisos.mock.callCount();
+    avisos.mock.restore();
+
+    assert.ok(llamadas >= 1, 'debía anotar el error');
+    assert.equal(despues, llamadas);
+  });
+});
+
+// La lectura de la configuración y de la última corrida, con la base real. Se usa un día lejano
+// (2099) en el que nunca hubo corridas, así el resultado no depende de lo que haya en la base.
+describe('tocaRevisar', () => {
+  const pool = crearPool();
+  after(() => pool.end());
+
+  test('lee la hora y la zona de la configuración: antes de las 06:00 de Guatemala no, después sí', async () => {
+    assert.equal(await tocaRevisar(pool, hora('2099-01-01T11:59:00Z')), false);
+    assert.equal(await tocaRevisar(pool, hora('2099-01-01T12:00:00Z')), true);
+  });
+});
