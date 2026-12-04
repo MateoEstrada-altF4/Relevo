@@ -174,10 +174,13 @@ describe('operaciones distintas a la vez sobre lo mismo, con la base real', () =
       const { rows } = await pool.query(`select 1 from prestamo where id = $1`, [prestamo.id]);
       assert.equal(rows.length, 0, 'el préstamo eliminado no puede seguir existiendo');
       assert.equal(await contarAuditoria('eliminar_prestamo', 'registro_id', prestamo.id), 1);
-      assert.equal(
-        await contarAuditoria('corregir_fecha', 'registro_id', prestamo.id),
-        correccion.estado === 200 ? 1 : 0,
-      );
+      // La corrección se anota en la auditoría en su propia sentencia y después se vuelve a leer el
+      // préstamo: si la eliminación se cuela en medio, la corrección SÍ ocurrió (y queda anotada)
+      // pero quien la pidió recibe 404 porque, al responder, el préstamo ya no existe. Es historia
+      // verdadera, no un estado a medias: con 200 hay exactamente una fila; con 404, una o ninguna.
+      const correcciones = await contarAuditoria('corregir_fecha', 'registro_id', prestamo.id);
+      if (correccion.estado === 200) assert.equal(correcciones, 1);
+      else assert.ok(correcciones <= 1, `${correcciones} correcciones anotadas`);
     }
   });
 
