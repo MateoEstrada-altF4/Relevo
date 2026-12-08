@@ -8,7 +8,8 @@ import type { Rol } from '../../src/auth/usuarios.ts';
 import { crearApp } from '../../src/app.ts';
 import { crearPool } from '../../src/bd.ts';
 import { revisar } from '../../src/revision/revisar.ts';
-import { borrarUsuariosDePrueba, crearUsuarioDePrueba } from '../ayudas.ts';
+import type { EstadoEquipo } from '../../src/equipos/modelo.ts';
+import { borrarUsuariosDePrueba, crearUsuarioDePrueba, asertarEstado } from '../ayudas.ts';
 import { borrarCorridasDePrueba } from '../ayudasRevision.ts';
 
 const ETIQUETA = 'cruzada';
@@ -257,12 +258,12 @@ describe('operaciones distintas a la vez sobre lo mismo, con la base real', () =
         JSON.stringify(mantenimiento.cuerpo),
       );
 
-      const { rows } = await pool.query<{ estado: string; servicios: number }>(
+      const { rows } = await pool.query<{ estado: EstadoEquipo; servicios: number }>(
         `select estado, (select count(*)::int from mantenimiento m where m.equipo_id = e.id) as servicios
            from equipo e where id = $1`,
         [equipoId],
       );
-      assert.equal(
+      asertarEstado(
         rows[0].estado,
         'de_baja',
         'registrar un mantenimiento no revive un equipo de baja',

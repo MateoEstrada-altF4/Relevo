@@ -1,7 +1,15 @@
+import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { hashearPassword } from '../src/auth/contrasenas.ts';
 import type { Rol } from '../src/auth/usuarios.ts';
 import type { ConsultaBd } from '../src/bd.ts';
+import type { EstadoEquipo } from '../src/equipos/modelo.ts';
+
+// assert.equal recibe cualquier valor como esperado; este solo admite un estado de equipo, así que
+// uno mal escrito no compila (y el editor lo autocompleta).
+export function asertarEstado(real: unknown, esperado: EstadoEquipo, mensaje?: string): void {
+  assert.equal(real, esperado, mensaje);
+}
 
 export const PASSWORD_DE_PRUEBA = 'Clave-de-prueba-1';
 

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { crearEquipo } from '../src/equipos/datos.ts';
+import type { EstadoEquipo } from '../src/equipos/modelo.ts';
 
 // El tipo de los equipos de estas pruebas.
 export const TIPO_DE_PRUEBA = 'laptop';
@@ -57,7 +58,7 @@ export async function crearAyudasRevision(pool: pg.Pool, usuarioId: number, pref
       proximo?: string;
       ultimo?: string;
       frecuencia?: number;
-      estado?: 'prestado' | 'en_mantenimiento' | 'de_baja';
+      estado?: Exclude<EstadoEquipo, 'disponible'>;
     } = {},
   ): Promise<number> {
     // Si el número al azar ya existe (casi imposible), se prueba con otro.
