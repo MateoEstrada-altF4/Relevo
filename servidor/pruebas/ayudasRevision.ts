@@ -67,13 +67,11 @@ export async function crearAyudasRevision(pool: pg.Pool, usuarioId: number, pref
     // mantenimiento y estado y fecha se fijan juntos en un solo update. Si no, durante un instante
     // sería un equipo disponible con el mantenimiento vencido, y la revisión de otro archivo de
     // prueba (que mira toda la base) le crearía un aviso que esta prueba no espera.
-    const conEstado = datos.estado !== undefined;
-    const proximoAlCrear = conEstado ? undefined : datos.proximo;
-    const ultimoAlCrear = conEstado ? undefined : datos.ultimo;
-    let resultado = await crearEquipoDePrueba(proximoAlCrear, ultimoAlCrear, datos.frecuencia);
+    const alCrear: { proximo?: string; ultimo?: string } = datos.estado ? {} : datos;
+    let resultado = await crearEquipoDePrueba(alCrear.proximo, alCrear.ultimo, datos.frecuencia);
     for (let intento = 0; intento < 5 && 'problema' in resultado; intento++) {
       if (resultado.problema !== 'numero') break;
-      resultado = await crearEquipoDePrueba(proximoAlCrear, ultimoAlCrear, datos.frecuencia);
+      resultado = await crearEquipoDePrueba(alCrear.proximo, alCrear.ultimo, datos.frecuencia);
     }
     assert.ok('equipo' in resultado, JSON.stringify(resultado));
     const id = resultado.equipo.id;
