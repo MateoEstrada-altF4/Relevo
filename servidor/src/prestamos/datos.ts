@@ -45,21 +45,26 @@ interface FilaPrestamo {
 // Los DATE se piden como texto (::text): convertidos a Date de JavaScript, la zona horaria
 // podría correr la fecha un día.
 // De dónde salen los préstamos (con su equipo, su persona y quienes registraron). La lista
-// filtrada y los conteos usan las mismas uniones.
-const DESDE_PRESTAMO = `
-    from prestamo p
+// filtrada y los conteos usan las mismas uniones. `origen` es la tabla, salvo al corregir, que lee
+// las filas que devuelve su propio update.
+const desdePrestamo = (origen: string) => `
+    from ${origen} p
     join equipo e on e.id = p.equipo_id
     join tipo_equipo t on t.id = e.tipo_equipo_id
     join persona pe on pe.id = p.persona_id
     join usuario u on u.id = p.registrado_por
     left join usuario ud on ud.id = p.devolucion_registrada_por`;
 
-const SELECT_PRESTAMO = `
+const DESDE_PRESTAMO = desdePrestamo('prestamo');
+
+const selectPrestamo = (origen: string) => `
   select p.id, e.id as equipo_id, t.nombre as tipo, e.numero, pe.nombre as persona,
          p.fecha_salida::text as fecha_salida, p.fecha_prevista::text as fecha_prevista,
          p.fecha_devolucion::text as fecha_devolucion,
          p.observaciones_devolucion, ud.nombre as devolucion_registrada_por, p.nota,
-         u.nombre as registrado_por, p.creado_en${DESDE_PRESTAMO}`;
+         u.nombre as registrado_por, p.creado_en${desdePrestamo(origen)}`;
+
+const SELECT_PRESTAMO = selectPrestamo('prestamo');
 
 function aPrestamo(fila: FilaPrestamo): Prestamo {
   return {
@@ -324,10 +329,12 @@ export async function listarPersonas(bd: ConsultaBd): Promise<string[]> {
 export type ResultadoCorreccion =
   { prestamo: Prestamo } | { problema: 'no-existe' | 'devuelto' | 'fechas' };
 
-// Corrige la fecha prevista y/o la nota de un préstamo ABIERTO, en una sola sentencia. Si la
-// fecha prevista cambia, la misma sentencia deja la fila "corregir_fecha" en la auditoría con
-// la fecha de antes y la de después; cambiar solo la nota no se audita. Que la fecha nueva siga
-// siendo posterior a la salida lo impone la base (prestamo_fechas_ck).
+// Corrige la fecha prevista y/o la nota de un préstamo ABIERTO, en una sola sentencia, que además
+// devuelve cómo quedó: si se leyera después, una eliminación podría colarse en medio y la
+// respuesta sería "no existe" aunque la corrección sí se guardó. Si la fecha prevista cambia, la
+// misma sentencia deja la fila "corregir_fecha" en la auditoría con la fecha de antes y la de
+// después; cambiar solo la nota no se audita. Que la fecha nueva siga siendo posterior a la salida
+// lo impone la base (prestamo_fechas_ck).
 // El "for update" de la subconsulta "antes" importa cuando llegan dos correcciones a la vez:
 // sin él, la segunda espera a la primera pero lee la fecha de antes de la foto vieja (la del
 // inicio de su sentencia) y la auditoría deja de encadenar. Con él, esa lectura también espera
@@ -338,9 +345,9 @@ export async function corregirPrestamo(
   cambios: CorreccionPrestamo,
   usuarioId: number,
 ): Promise<ResultadoCorreccion> {
-  let corregido: boolean;
+  let corregido: FilaPrestamo | undefined;
   try {
-    const { rowCount } = await bd.query(
+    const { rows } = await bd.query<FilaPrestamo>(
       `with cambio as (
          update prestamo p
             set fecha_prevista = coalesce($2::date, p.fecha_prevista),
@@ -348,14 +355,14 @@ export async function corregirPrestamo(
                 actualizado_en = now()
            from (select id, fecha_prevista from prestamo where id = $1 for update) antes
           where p.id = antes.id and p.fecha_devolucion is null
-         returning p.id, antes.fecha_prevista as antes, p.fecha_prevista as despues),
+         returning p.*, antes.fecha_prevista as antes),
        aud as (
          insert into auditoria (usuario_id, accion, registro_id, motivo, datos)
          select $5, 'corregir_fecha', id, $6,
                 jsonb_build_object('fecha_prevista',
-                  jsonb_build_object('antes', antes::text, 'despues', despues::text))
-           from cambio where antes <> despues)
-       select id from cambio`,
+                  jsonb_build_object('antes', antes::text, 'despues', fecha_prevista::text))
+           from cambio where antes <> fecha_prevista)
+       ${selectPrestamo('cambio')}`,
       [
         id,
         cambios.fechaPrevista ?? null,
@@ -365,16 +372,15 @@ export async function corregirPrestamo(
         cambios.motivo,
       ],
     );
-    corregido = rowCount !== 0;
+    corregido = rows[0];
   } catch (error) {
     if (codigoDe(error) === VIOLACION_CHECK) return { problema: 'fechas' };
     throw error;
   }
 
-  const prestamo = await buscarPrestamo(bd, id);
-  if (!prestamo) return { problema: 'no-existe' };
-  if (!corregido) return { problema: 'devuelto' };
-  return { prestamo };
+  if (corregido) return { prestamo: aPrestamo(corregido) };
+  // No se corrigió nada: o no existe, o ya se devolvió.
+  return { problema: (await buscarPrestamo(bd, id)) ? 'devuelto' : 'no-existe' };
 }
 
 export type ResultadoEliminacion = 'eliminado' | 'no-existe' | 'devuelto';

@@ -6,7 +6,8 @@ import { after, before, describe, test } from 'node:test';
 import type pg from 'pg';
 import type { Rol } from '../../src/auth/usuarios.ts';
 import { crearApp } from '../../src/app.ts';
-import { crearPool } from '../../src/bd.ts';
+import { crearPool, type ConsultaBd } from '../../src/bd.ts';
+import { corregirPrestamo, eliminarPrestamo } from '../../src/prestamos/datos.ts';
 import { revisar } from '../../src/revision/revisar.ts';
 import { borrarUsuariosDePrueba, crearUsuarioDePrueba } from '../ayudas.ts';
 import { borrarCorridasDePrueba } from '../ayudasRevision.ts';
@@ -33,6 +34,7 @@ describe('operaciones distintas a la vez sobre lo mismo, con la base real', () =
   let servidor: Server;
   let url: string;
   const cookies = {} as Record<Rol, string>;
+  const usuarios = {} as Record<Rol, number>;
   const ejecuciones: number[] = [];
 
   before(async () => {
@@ -53,6 +55,7 @@ describe('operaciones distintas a la vez sobre lo mismo, con la base real', () =
       });
       assert.equal(r.status, 200);
       cookies[rol] = (r.headers.getSetCookie()[0] ?? '').split(';')[0];
+      usuarios[rol] = cuenta.id;
     }
   });
 
@@ -167,14 +170,40 @@ describe('operaciones distintas a la vez sobre lo mismo, con la base real', () =
       const { rows } = await pool.query(`select 1 from prestamo where id = $1`, [prestamo.id]);
       assert.equal(rows.length, 0, 'el préstamo eliminado no puede seguir existiendo');
       assert.equal(await contarAuditoria('eliminar_prestamo', 'registro_id', prestamo.id), 1);
-      // La corrección se anota en la auditoría en su propia sentencia y después se vuelve a leer el
-      // préstamo: si la eliminación se cuela en medio, la corrección SÍ ocurrió (y queda anotada)
-      // pero quien la pidió recibe 404 porque, al responder, el préstamo ya no existe. Es historia
-      // verdadera, no un estado a medias: con 200 hay exactamente una fila; con 404, una o ninguna.
-      const correcciones = await contarAuditoria('corregir_fecha', 'registro_id', prestamo.id);
-      if (correccion.estado === 200) assert.equal(correcciones, 1);
-      else assert.ok(correcciones <= 1, `${correcciones} correcciones anotadas`);
+      // La corrección guarda y responde en una sola sentencia: 200 si llegó antes que la
+      // eliminación (y quedó anotada), 404 si llegó después (y entonces no cambió nada).
+      assert.equal(
+        await contarAuditoria('corregir_fecha', 'registro_id', prestamo.id),
+        correccion.estado === 200 ? 1 : 0,
+      );
     }
+  });
+
+  // La carrera de arriba casi nunca cae en el momento exacto; aquí se fuerza: la eliminación se
+  // cuela justo después de la primera consulta que hace la corrección.
+  test('corregir responde con lo que corrigió aunque se elimine justo después', async () => {
+    const prestamo = await prestar();
+    const nueva = dia(14);
+    let consultas = 0;
+    const conEliminacionEnMedio: ConsultaBd = {
+      async query<Fila extends pg.QueryResultRow>(texto: string, valores?: unknown[]) {
+        const resultado = await pool.query<Fila>(texto, valores);
+        if (++consultas === 1) {
+          await eliminarPrestamo(pool, prestamo.id, 'Error', usuarios.administrador);
+        }
+        return resultado;
+      },
+    };
+
+    const correccion = await corregirPrestamo(
+      conEliminacionEnMedio,
+      prestamo.id,
+      { fechaPrevista: nueva, motivo: null },
+      usuarios.encargado,
+    );
+
+    assert.ok('prestamo' in correccion, JSON.stringify(correccion));
+    assert.equal(correccion.prestamo.fechaPrevista, nueva);
   });
 
   test('devolver y eliminar a la vez: gana una y la otra recibe 404 o 409, sin 5xx', async () => {
