@@ -111,6 +111,42 @@ describe('tocaRevisar', () => {
     assert.equal(await tocaRevisar(pool, hora('2099-01-01T11:59:00Z')), false);
     assert.equal(await tocaRevisar(pool, hora('2099-01-01T12:00:00Z')), true);
   });
+
+  // Un solo reloj: la hora sale de la base en la MISMA consulta que lee la configuración y la
+  // última corrida, no del reloj de Node (que puede ir distinto al de PostgreSQL).
+  function baseFalsa(ahoraDeLaBase: string) {
+    const llamadas: string[] = [];
+    const bd = {
+      query: (texto: string) => {
+        llamadas.push(texto);
+        return Promise.resolve({
+          rows: [
+            {
+              hora_revision: '06:00:00',
+              zona_horaria: ZONA,
+              ultima: null,
+              ahora: hora(ahoraDeLaBase),
+            },
+          ],
+        });
+      },
+    } as unknown as ConsultaBd;
+    return { bd, llamadas };
+  }
+
+  test('sin hora propia hace una sola consulta y usa la hora de la base', async () => {
+    const despues = baseFalsa('2026-12-03T12:00:00Z');
+    assert.equal(await tocaRevisar(despues.bd), true);
+    assert.equal(despues.llamadas.length, 1);
+
+    const antes = baseFalsa('2026-12-03T11:59:00Z');
+    assert.equal(await tocaRevisar(antes.bd), false);
+  });
+
+  test('si se le da una hora, usa esa y no la de la base', async () => {
+    const { bd } = baseFalsa('2026-12-03T11:59:00Z');
+    assert.equal(await tocaRevisar(bd, hora('2026-12-03T12:00:00Z')), true);
+  });
 });
 
 // Cerrar como fallidas las corridas que quedaron «en curso» (se cayó la conexión o se cerró el

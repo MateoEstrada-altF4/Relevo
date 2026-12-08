@@ -210,6 +210,40 @@ describe('revisar', () => {
     assert.match(rows[0].error, /boom/);
   });
 
+  // Una corrida legítima que tarda más de 10 minutos la cierra el reloj como «fallida»; al terminar,
+  // `revisar` debe dejar el registro diciendo la verdad: «correcta» y sin el error del reloj.
+  test('una corrida cerrada como fallida por el reloj termina «correcta» y sin error', async () => {
+    await datos.prestamoVencido();
+    const cerradaPorElReloj: ConsultaBd = {
+      query: (async (texto: string, valores?: unknown[]) => {
+        if (texto.includes('insert into aviso')) {
+          // Solo ESTA corrida (no cerrarCorridasAtascadas, que cerraría las de otros archivos).
+          await pool.query(
+            `update ejecucion_revision
+                set estado = 'fallida', finalizado_en = now(),
+                    error = 'La revisión no terminó (se interrumpió)'
+              where id = $1`,
+            [valores?.[0]],
+          );
+        }
+        return pool.query(texto, valores);
+      }) as ConsultaBd['query'],
+    };
+
+    const resultado = await correr(cerradaPorElReloj);
+
+    const { rows } = await pool.query<{
+      estado: string;
+      error: string | null;
+      finalizado_en: Date | null;
+    }>(`select estado, error, finalizado_en from ejecucion_revision where id = $1`, [
+      resultado.ejecucionId,
+    ]);
+    assert.equal(rows[0].estado, 'correcta');
+    assert.equal(rows[0].error, null);
+    assert.notEqual(rows[0].finalizado_en, null);
+  });
+
   // Si alguien elimina un préstamo (o un equipo) justo mientras corre la revisión, esa fila ya no
   // debe avisarse: la corrida termina bien en vez de fallar por la llave foránea del aviso.
   test('después de una corrida que falló, la del día siguiente avisa lo que quedó pendiente', async () => {

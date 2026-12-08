@@ -92,7 +92,11 @@ test('si la revisión falló, el encargado lo sabe pero no ve el detalle técnic
   await iniciarSesion(page, 'encargado');
   await page.getByRole('link', { name: /^Avisos/ }).click();
 
-  await expect(page.getByRole('status')).toContainText('puede estar incompleta');
+  // Es texto de la página, no una actualización en vivo: un párrafo normal, sin `role`
+  // (un `status` puede saltárselo un lector de pantalla si ya estaba al cargar).
+  const franja = page.getByText(/puede estar incompleta/);
+  await expect(franja).toBeVisible();
+  await expect(franja).not.toHaveAttribute('role', /.+/);
   await expect(page.getByText('tabla_secreta')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Revisar ahora' })).toHaveCount(0);
 });
