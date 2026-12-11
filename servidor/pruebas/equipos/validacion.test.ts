@@ -7,6 +7,7 @@ import {
   validarMotivoBaja,
 } from '../../src/equipos/validacion.ts';
 import type { Lectura } from '../../src/validacion.ts';
+import type { EstadoEquipo } from '../../src/equipos/modelo.ts';
 
 // Pruebas de la validación de equipos con valores sueltos: sin servidor ni base.
 function error<T>(lectura: Lectura<T>): string {
@@ -125,7 +126,7 @@ describe('validarFiltros', () => {
   test('acepta un tipo y un estado conocidos, o ninguno', () => {
     assert.deepEqual(validarFiltros({}), { datos: {} });
     assert.deepEqual(validarFiltros({ tipo: 'laptop', estado: 'prestado' }), {
-      datos: { tipo: 'laptop', estado: 'prestado' },
+      datos: { tipo: 'laptop', estado: 'prestado' satisfies EstadoEquipo },
     });
   });
 

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { crearEquipo } from '../src/equipos/datos.ts';
+import type { EstadoEquipo } from '../src/equipos/modelo.ts';
 
 // El tipo de los equipos de estas pruebas.
 export const TIPO_DE_PRUEBA = 'laptop';
@@ -57,7 +58,7 @@ export async function crearAyudasRevision(pool: pg.Pool, usuarioId: number, pref
       proximo?: string;
       ultimo?: string;
       frecuencia?: number;
-      estado?: 'prestado' | 'en_mantenimiento' | 'de_baja';
+      estado?: Exclude<EstadoEquipo, 'disponible'>;
     } = {},
   ): Promise<number> {
     // Si el número al azar ya existe (casi imposible), se prueba con otro.
@@ -66,13 +67,11 @@ export async function crearAyudasRevision(pool: pg.Pool, usuarioId: number, pref
     // mantenimiento y estado y fecha se fijan juntos en un solo update. Si no, durante un instante
     // sería un equipo disponible con el mantenimiento vencido, y la revisión de otro archivo de
     // prueba (que mira toda la base) le crearía un aviso que esta prueba no espera.
-    const conEstado = datos.estado !== undefined;
-    const proximoAlCrear = conEstado ? undefined : datos.proximo;
-    const ultimoAlCrear = conEstado ? undefined : datos.ultimo;
-    let resultado = await crearEquipoDePrueba(proximoAlCrear, ultimoAlCrear, datos.frecuencia);
+    const alCrear: { proximo?: string; ultimo?: string } = datos.estado ? {} : datos;
+    let resultado = await crearEquipoDePrueba(alCrear.proximo, alCrear.ultimo, datos.frecuencia);
     for (let intento = 0; intento < 5 && 'problema' in resultado; intento++) {
       if (resultado.problema !== 'numero') break;
-      resultado = await crearEquipoDePrueba(proximoAlCrear, ultimoAlCrear, datos.frecuencia);
+      resultado = await crearEquipoDePrueba(alCrear.proximo, alCrear.ultimo, datos.frecuencia);
     }
     assert.ok('equipo' in resultado, JSON.stringify(resultado));
     const id = resultado.equipo.id;
