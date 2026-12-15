@@ -6,8 +6,8 @@ import { textoMiAviso, urlMiPrestamo } from './misPrestamos.ts';
 
 // Mis avisos (boceto 44): los préstamos propios que ya pasaron su fecha. Son los mismos datos que
 // el número de la barra lateral (los pide una sola vez el ProveedorMisAvisos), así el contador y
-// la lista no se contradicen. Los avisos de aprobación o rechazo de solicitudes llegan con el PR
-// de solicitudes (#47).
+// la lista no se contradicen. La respuesta a una solicitud no es un aviso de aquí (el servidor
+// solo entrega los de préstamos vencidos): se lee en «Mis solicitudes».
 export default function MisAvisos() {
   const { carga, recargar } = useMisAvisosCompartidos();
 
