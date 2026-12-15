@@ -141,6 +141,12 @@ describe('Mis préstamos', () => {
       [1, 2, 3],
     );
     assert.equal(unida.paginas, 1);
+    // Un préstamo que cambió de página entre las dos peticiones no sale dos veces.
+    const repetida = unirPaginas([pagina(1, [1, 2]), pagina(2, [2, 3])]);
+    assert.deepEqual(
+      repetida.prestamos.map((p) => p.id),
+      [1, 2, 3],
+    );
     assert.deepEqual(unida.conteos, { activos: 3, vencidos: 0, devueltos: 0 });
   });
 

@@ -63,7 +63,13 @@ export function unirPaginas(paginas: PaginaMisPrestamos[]): PaginaMisPrestamos {
   const primera = paginas[0];
   return {
     ...primera,
-    prestamos: paginas.flatMap((pagina) => pagina.prestamos),
+    // Se quita lo repetido por id: si el encargado devuelve un préstamo mientras se piden las
+    // páginas, ese préstamo cambia de lugar en el orden del servidor y podría salir en dos.
+    prestamos: [
+      ...new Map(
+        paginas.flatMap((pagina) => pagina.prestamos).map((prestamo) => [prestamo.id, prestamo]),
+      ).values(),
+    ],
     pagina: 1,
     paginas: 1,
   };
