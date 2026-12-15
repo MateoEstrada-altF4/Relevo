@@ -53,8 +53,10 @@ test('el usuario ve sus equipos, los disponibles, sus préstamos y sus avisos', 
   for (const otro of [devuelto, libre, ajeno]) {
     await expect(page.getByRole('listitem', { name: otro.nombre, exact: true })).toHaveCount(0);
   }
-  // Los botones de solicitar llegan con el PR de solicitudes: todavía no se ofrecen.
-  await expect(page.getByRole('link', { name: /Solicitar|Pedir más tiempo/ })).toHaveCount(0);
+  // Desde que existen las pantallas de solicitudes (#47), «Mis equipos» ofrece pedir más tiempo.
+  await expect(
+    page.getByRole('link', { name: /Solicitar|Pedir más tiempo/ }).first(),
+  ).toBeVisible();
 
   // Equipos disponibles (37): el libre sí, los prestados no; la búsqueda filtra.
   await barra(page).getByRole('link', { name: 'Disponibles' }).click();
