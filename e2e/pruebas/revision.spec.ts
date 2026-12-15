@@ -11,38 +11,43 @@ test('el administrador ve la revisión, la ejecuta y cambia su hora', async ({ p
 
   const hora = page.getByRole('textbox', { name: /^Hora/ });
   const original = await hora.inputValue();
-  expect(original).toMatch(/^\d{2}:\d{2}$/);
-  await expect(page.getByText(/^Próxima revisión:/)).toBeVisible();
+  const zona = await page.getByRole('textbox', { name: /^Zona horaria/ }).inputValue();
+  try {
+    expect(original).toMatch(/^\d{2}:\d{2}$/);
+    await expect(page.getByText(/^Próxima revisión:/)).toBeVisible();
 
-  // Ejecutar ahora: aparece la corrida de hoy con su registro.
-  await page.getByRole('button', { name: 'Ejecutar ahora' }).click();
-  await expect(page.getByRole('status')).toContainText('Revisión ejecutada');
-  const registro = page.getByRole('region', { name: 'Última ejecución' });
-  await expect(registro).toContainText('Ejecución de hoy');
-  await expect(registro).toContainText('Revisión terminada');
+    // Ejecutar ahora: aparece la corrida de hoy con su registro.
+    await page.getByRole('button', { name: 'Ejecutar ahora' }).click();
+    await expect(page.getByRole('status')).toContainText('Revisión ejecutada');
+    const registro = page.getByRole('region', { name: 'Última ejecución' });
+    await expect(registro).toContainText('Ejecución de hoy');
+    await expect(registro).toContainText('Revisión terminada');
 
-  // Una hora mal escrita se avisa sin guardar nada.
-  await hora.fill('25:99');
-  await page.getByRole('button', { name: 'Guardar cambios' }).click();
-  await expect(page.getByRole('alert')).toHaveText('La hora debe ser HH:MM, de 00:00 a 23:59');
+    // Una hora mal escrita se avisa sin guardar nada.
+    await hora.fill('25:99');
+    await page.getByRole('button', { name: 'Guardar cambios' }).click();
+    await expect(page.getByRole('alert')).toHaveText('La hora debe ser HH:MM, de 00:00 a 23:59');
 
-  // Una hora válida se guarda y queda en la auditoría.
-  const nueva = original === '06:00' ? '06:07' : '06:00';
-  await hora.fill(nueva);
-  await page.getByRole('button', { name: 'Guardar cambios' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Programación guardada' })).toBeVisible();
-  await page.reload();
-  await expect(page.getByRole('textbox', { name: /^Hora/ })).toHaveValue(nueva);
-  await page.getByRole('link', { name: 'Auditoría' }).click();
-  await expect(
-    page.getByRole('row').filter({ hasText: 'Revisión diaria reprogramada' }).first(),
-  ).toBeVisible();
-
-  // Se deja como estaba.
-  await page.getByRole('link', { name: 'Revisión diaria' }).click();
-  await page.getByRole('textbox', { name: /^Hora/ }).fill(original);
-  await page.getByRole('button', { name: 'Guardar cambios' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Programación guardada' })).toBeVisible();
+    // Una hora válida se guarda y queda en la auditoría.
+    const nueva = original === '06:00' ? '06:07' : '06:00';
+    await hora.fill(nueva);
+    await page.getByRole('button', { name: 'Guardar cambios' }).click();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Programación guardada' }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('textbox', { name: /^Hora/ })).toHaveValue(nueva);
+    await page.getByRole('link', { name: 'Auditoría' }).click();
+    await expect(
+      page.getByRole('row').filter({ hasText: 'Revisión diaria reprogramada' }).first(),
+    ).toBeVisible();
+  } finally {
+    // Se deja como estaba, también si la prueba falla a medias: la comparten el reloj y las demás.
+    const r = await page.request.put('/api/configuracion/revision', {
+      data: { hora: original, zonaHoraria: zona },
+    });
+    expect(r.status(), 'restaurar la programación').toBe(200);
+  }
 });
 
 test('el encargado no ve la revisión diaria ni entra por la dirección', async ({ page }) => {
