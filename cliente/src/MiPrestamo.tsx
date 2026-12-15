@@ -15,7 +15,6 @@ import {
   buscarMiPrestamo,
   esAbierto,
   estadoDeMiPrestamo,
-  urlMiPrestamo,
 } from './misPrestamos.ts';
 import type { MiPrestamo } from './misPrestamos.ts';
 import { hoyLocal } from './prestamos.ts';
@@ -60,7 +59,7 @@ function Detalle({
   // Si el servidor contestó que algo cambió (409), al cerrar la ventana se vuelve a leer el préstamo
   // para que el botón y los textos dejen de ofrecer lo que ya no se puede.
   const [hayConflicto, setHayConflicto] = useState(false);
-  const direccion = urlMiPrestamo(prestamo?.id ?? 0);
+  const direccion = `/mis-prestamos/${id}`;
 
   async function pedirMasTiempo(
     prestamoActual: MiPrestamo,

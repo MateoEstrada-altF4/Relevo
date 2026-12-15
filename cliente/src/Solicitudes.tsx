@@ -121,7 +121,7 @@ export default function Solicitudes() {
       case 'no-existe':
         // La tarjeta desaparece al recargar: el aviso va arriba, donde sí se ve.
         setResultado({
-          texto: `${respuesta.error}. Ya no está en tu lista.`,
+          texto: `${respuesta.error}. La lista se actualizó.`,
           enlace: null,
           tipo: 'error',
         });
