@@ -14,7 +14,7 @@ const LIMITE_ALTO = { maximo: 1000, ventanaMs: 60_000 };
 // Un id que no existe: con él las rutas con `:id` contestan 404 (o 400) a quien sí tiene permiso.
 const ID_QUE_NO_EXISTE = '999999999';
 
-type Metodo = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+type Metodo = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 // Quién puede entrar: nadie hace falta (pública), cualquier cuenta con sesión, el encargado y el
 // administrador (staff) o solo el administrador.
 type Minimo = 'publica' | 'sesion' | 'staff' | 'administrador';
@@ -47,6 +47,11 @@ const RUTAS: RutaDeLaApi[] = [
   { metodo: 'POST', ruta: '/api/usuarios', minimo: 'administrador' },
   { metodo: 'PATCH', ruta: '/api/usuarios/:id', minimo: 'administrador' },
   { metodo: 'GET', ruta: '/api/auditoria', minimo: 'administrador' },
+  { metodo: 'GET', ruta: '/api/revision/ejecuciones', minimo: 'administrador' },
+  { metodo: 'GET', ruta: '/api/configuracion/revision', minimo: 'administrador' },
+  // Con el cuerpo vacío que manda esta prueba, el administrador recibe 400 y nada se guarda: la
+  // configuración es una sola fila que comparten la revisión y las demás pruebas.
+  { metodo: 'PUT', ruta: '/api/configuracion/revision', minimo: 'administrador' },
   { metodo: 'GET', ruta: '/api/avisos', minimo: 'staff' },
   // Aquí solo se comprueba que a los demás se les cierra la puerta (la revisión correría de verdad
   // sobre toda la base). Que el administrador SÍ entra lo prueba avisos.test.ts: «el administrador
@@ -56,6 +61,7 @@ const RUTAS: RutaDeLaApi[] = [
   { metodo: 'GET', ruta: '/api/equipos', minimo: 'staff' },
   { metodo: 'GET', ruta: '/api/equipos/:id', minimo: 'staff' },
   { metodo: 'GET', ruta: '/api/equipos/:id/mantenimientos', minimo: 'staff' },
+  { metodo: 'GET', ruta: '/api/equipos/:id/prestamos', minimo: 'staff' },
   { metodo: 'POST', ruta: '/api/equipos', minimo: 'administrador' },
   { metodo: 'PATCH', ruta: '/api/equipos/:id', minimo: 'administrador' },
   { metodo: 'DELETE', ruta: '/api/equipos/:id', minimo: 'administrador' },
@@ -97,6 +103,8 @@ const MONTAJES = [
   '/api/personas',
   '/api/auditoria',
   '/api/avisos',
+  '/api/revision',
+  '/api/configuracion',
 ];
 
 function rutasDeExpress(app: unknown, montajes: string[] = MONTAJES): string[] {

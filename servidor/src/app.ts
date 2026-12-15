@@ -12,6 +12,7 @@ import type { ConsultaBd } from './bd.ts';
 import { crearRutasEquipos } from './equipos/rutas.ts';
 import { manejarErrores, mensajeDe } from './errores.ts';
 import { crearRutasPersonas, crearRutasPrestamos } from './prestamos/rutas.ts';
+import { crearRutasConfiguracion, crearRutasRevision } from './revision/rutas.ts';
 
 // Por defecto: 10 intentos fallidos de inicio de sesión cada 15 minutos por dirección.
 const LIMITE_LOGIN_POR_DEFECTO: LimiteLogin = { maximo: 10, ventanaMs: ms('15m') };
@@ -52,6 +53,8 @@ export function crearApp({
   app.use('/api/personas', crearRutasPersonas({ bd }));
   app.use('/api/auditoria', crearRutasAuditoria({ bd }));
   app.use('/api/avisos', crearRutasAvisos({ bd }));
+  app.use('/api/revision', crearRutasRevision({ bd }));
+  app.use('/api/configuracion', crearRutasConfiguracion({ bd }));
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Ruta no encontrada' });
