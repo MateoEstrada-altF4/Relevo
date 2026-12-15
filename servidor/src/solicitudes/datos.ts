@@ -220,7 +220,9 @@ export async function crearSolicitud(
       );
       fila = rows[0];
     } else {
-      // Solo un préstamo PROPIO y ABIERTO, y una fecha nueva posterior al vencimiento de ahora.
+      // Solo un préstamo PROPIO y ABIERTO, y una fecha nueva posterior al vencimiento de ahora. El
+      // "for share" hace esperar a una devolución que llegue a la vez (la llave foránea sola no
+      // choca con ella): si gana la devolución, aquí ya no se ve abierto y no se crea nada.
       const { rows } = await bd.query<FilaSolicitud>(
         `with nueva as (
            insert into solicitud (tipo, persona_id, prestamo_id, fecha_hasta, motivo)
@@ -228,6 +230,7 @@ export async function crearSolicitud(
              from prestamo p
             where p.id = $2 and p.persona_id = $1 and p.fecha_devolucion is null
               and p.fecha_prevista < $3::date
+              for share of p
            returning *)
          ${selectSolicitud('nueva')}`,
         [personaId, datos.prestamoId, datos.fechaHasta, datos.motivo],

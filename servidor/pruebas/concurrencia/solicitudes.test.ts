@@ -234,4 +234,61 @@ describe('solicitudes: operaciones a la vez sobre lo mismo, con la base real', (
       assert.equal(rows.at(-1).despues, prestamo.rows[0].prevista);
     }
   });
+
+  test('dos peticiones iguales a la vez: una se crea y la otra es 409, sin 5xx', async () => {
+    for (let ronda = 0; ronda < RONDAS; ronda++) {
+      const equipoId = await e.crearEquipo();
+      const cuerpo = {
+        tipo: 'equipo',
+        equipoId,
+        fechaDesde: dia(0),
+        fechaHasta: dia(4),
+        motivo: 'Doble clic',
+      };
+      const [a, b] = await Promise.all([
+        e.pedir(ana, 'POST', '/api/solicitudes', cuerpo),
+        e.pedir(ana, 'POST', '/api/solicitudes', cuerpo),
+      ]);
+      sinError5xx(a, b);
+      assert.deepEqual([a.estado, b.estado].sort(), [201, 409], JSON.stringify([a, b]));
+    }
+  });
+
+  test('pedir más tiempo contra una devolución a la vez: no queda pendiente sobre un préstamo devuelto sin avisar', async () => {
+    for (let ronda = 0; ronda < RONDAS; ronda++) {
+      const prestamo = await e.prestar(beto.personaId as number, { prevista: dia(3) });
+      const [pedida, devolucion] = await Promise.all([
+        e.pedir(beto, 'POST', '/api/solicitudes', {
+          tipo: 'mas_tiempo',
+          prestamoId: prestamo.id,
+          fechaHasta: dia(9),
+          motivo: 'Más tiempo',
+        }),
+        e.pedir(encargado, 'POST', `/api/prestamos/${prestamo.id}/devolucion`, {
+          fechaDevolucion: dia(0),
+        }),
+      ]);
+      sinError5xx(pedida, devolucion);
+      assert.equal(devolucion.estado, 200);
+      assert.ok([201, 409].includes(pedida.estado), JSON.stringify(pedida));
+      const { rows } = await e.pool.query(
+        `select count(*)::int as n from solicitud where prestamo_id = $1`,
+        [prestamo.id],
+      );
+      assert.equal(rows[0].n, pedida.estado === 201 ? 1 : 0);
+    }
+  });
+
+  test('aprobar más tiempo contra eliminar el préstamo a la vez: nunca un 5xx por deadlock', async () => {
+    for (let ronda = 0; ronda < RONDAS; ronda++) {
+      const { id, prestamoId } = await pedirMasTiempo(ana);
+      const [aprobar, eliminar] = await Promise.all([
+        e.pedir(encargado, 'POST', `/api/solicitudes/${id}/aprobar`, {}),
+        e.pedir(admin, 'DELETE', `/api/prestamos/${prestamoId}`, { motivo: 'Por error' }),
+      ]);
+      sinError5xx(aprobar, eliminar);
+      assert.equal(eliminar.estado, 200, JSON.stringify(eliminar));
+      assert.ok([200, 404].includes(aprobar.estado), JSON.stringify(aprobar));
+    }
+  });
 });

@@ -584,4 +584,4 @@ Quien no tiene persona recibe listas vacías en las lecturas (no un error): solo
 
 ### Pruebas
 
-`servidor/pruebas/solicitudes/` (validación, rutas con la base real, lecturas del usuario y un recorrido completo), `servidor/pruebas/concurrencia/solicitudes.test.ts` (aprobar contra rechazar, aprobar dos veces, dos solicitudes del mismo equipo, aprobar contra un registro manual, y más tiempo contra una devolución y contra una corrección, 6 rondas cada una) y la matriz de permisos (`servidor/pruebas/permisos/matriz.test.ts`), que ahora tiene el mínimo «usuario» y anota las 7 rutas nuevas.
+`servidor/pruebas/solicitudes/` (validación, rutas con la base real, lecturas del usuario y un recorrido completo), `servidor/pruebas/concurrencia/solicitudes.test.ts` (aprobar contra rechazar, aprobar dos veces, dos solicitudes del mismo equipo, aprobar contra un registro manual, y más tiempo contra una devolución y contra una corrección, 6 rondas cada una, más dos peticiones iguales a la vez y pedir contra devolver o eliminar) y la matriz de permisos (`servidor/pruebas/permisos/matriz.test.ts`), que ahora tiene el mínimo «usuario» y anota las 7 rutas nuevas.
