@@ -540,3 +540,48 @@ La tabla `auditoria` ya recibía una fila cada vez que alguien hacía algo sensi
 - **Pruebas** (`servidor/pruebas/auditoria/auditoria.test.ts`, 8 con la base real): permisos de cada rol; que dar de baja un equipo, eliminarlo y eliminar un préstamo dejen **usuario y fecha** (y que el usuario sea quien lo hizo de verdad, el encargado y no el administrador); los filtros; los 400; y las páginas con 45 filas (20 + 20 + 5, sin repetir, del más reciente al más antiguo, y una página lejana devuelve la última). Como los demás archivos de pruebas corren a la vez y también escriben en la tabla, estas filtran por `registro`.
 - **La pantalla** (solo administrador, sección *Auditoría* de la barra lateral): una tabla con *Cuándo* (día y hora **locales** de quien mira), *Quién*, *Qué* (`textoAccion`: «Préstamo eliminado», «Equipo dado de baja»…), *Sobre* y *Motivo*, del más reciente al más antiguo, con filtros por acción y páginas de 20. *Sobre* lo arma `detalleDe` (`cliente/src/auditoria.ts`) según la acción: «PR-0012 · Ana Pérez», «PR-0007 · vence el 5 dic 2026 → 9 dic 2026», «Equipo n.º 07 · serie SN-123» o «ana@relevo.test (encargado)». Los datos se guardaron al momento de la acción y su forma depende de ella, así que `detalleDe` los lee con cuidado: si falta algo, dice solo de qué registro se trata (`PR-0012`, `Equipo #4`) en vez de romper la pantalla. El filtro y la página viven en la pantalla, no en la dirección: es una consulta de revisión, no algo a lo que se vuelva. Cambiar de filtro vuelve a la página 1, y mientras llega una vista nueva la tabla se atenúa y la paginación se desactiva (igual que la lista de préstamos).
 - **Pruebas del cliente** (`cliente/pruebas/auditoria.test.ts`, 9, y la navegación por rol, que ahora incluye *Auditoría* solo para el administrador): el texto de cada acción, `detalleDe` para cada acción y con datos que no tienen la forma esperada, `fechaHora` y la petición de una página.
+
+## 16. Solicitudes del rol Usuario (`/api/solicitudes`, Issue #44)
+
+Hasta aquí el rol **usuario** no podía hacer nada en la API: todas las rutas pedían encargado o administrador. Este Issue le da exactamente lo suyo —pedir un equipo, pedir más tiempo y ver sus cosas— y al encargado y al administrador, la bandeja para responder. Solo servidor y pruebas; las pantallas vienen en el Issue #45.
+
+| Ruta | Quién | Respuestas |
+|---|---|---|
+| `POST /api/solicitudes` | Solo usuario | 201 · 400 · 401 · 403 · 404 · 409 |
+| `GET /api/solicitudes` | Los tres roles (el usuario solo ve las suyas) | 200 · 400 · 401 · 403 (contraseña temporal) |
+| `POST /api/solicitudes/:id/aprobar` | Encargado y administrador | 200 · 400 · 401 · 403 · 404 · 409 |
+| `POST /api/solicitudes/:id/rechazar` | Encargado y administrador | 200 · 400 · 401 · 403 · 404 · 409 |
+| `GET /api/mis-prestamos` | Solo usuario | 200 · 400 · 401 · 403 |
+| `GET /api/mis-avisos` | Solo usuario | 200 · 401 · 403 |
+| `GET /api/equipos/disponibles` | Cualquier cuenta con sesión | 200 · 401 · 403 (contraseña temporal) |
+
+### Pedir (`POST /api/solicitudes`)
+
+- **La persona sale de la cuenta.** El servidor busca la fila de `persona` cuyo `usuario_id` es el de la sesión; un `personaId` o un nombre en el cuerpo se ignoran. Así nadie puede pedir a nombre de otro. Una cuenta sin persona recibe `409` con el código `SIN_PERSONA` y un mensaje claro.
+- **Equipo** (`tipo: "equipo"`, `equipoId`, `fechaDesde`, `fechaHasta`, `motivo`): solo si el equipo está disponible (`409 EQUIPO_NO_DISPONIBLE`; si no existe, `400 EQUIPO_NO_EXISTE`). La fecha inicial puede ser de hoy en adelante (con un día de margen por la zona horaria) y la final debe ser posterior. **Pedir no aparta nada**: el equipo sigue disponible hasta que alguien apruebe.
+- **Más tiempo** (`tipo: "mas_tiempo"`, `prestamoId`, `fechaHasta`, `motivo`): solo sobre un préstamo **propio y abierto**, con una fecha nueva posterior al vencimiento actual (`400` si no lo es). El préstamo de otra persona se responde igual que uno que no existe (`404`): no se revela que existe. Uno ya devuelto es `409 PRESTAMO_DEVUELTO`.
+- **Sin duplicados.** Los índices únicos de la base impiden dos solicitudes en revisión de la misma persona por el mismo equipo, o dos de más tiempo para el mismo préstamo; la ruta lo responde `409 SOLICITUD_DUPLICADA`.
+- Cada tipo es **una sola sentencia** que inserta solo si lo pedido sigue siendo válido: no hay un «revisar y luego insertar» donde otra petición se cuele.
+
+### Responder (aprobar y rechazar)
+
+La regla de oro es la de los préstamos: **una sola sentencia**, con `where estado = 'en_revision'`. Si dos respuestas llegan a la vez, la segunda espera el bloqueo de la fila, la ve ya respondida y no cambia nada: recibe `409 YA_RESPONDIDA`.
+
+- **Rechazar** exige `respuesta` (la razón, hasta 500 caracteres). Deja la fila `rechazar_solicitud` en la auditoría en la misma sentencia.
+- **Aprobar un `equipo`** crea el préstamo, todo o nada, con las mismas guardas que `registrarPrestamo`: sale el mayor entre `fechaDesde` y hoy (UTC), vence en `fechaHasta`, la nota es el motivo, `registrado_por` es quien aprueba, y el equipo pasa a «prestado». Si no se puede, responde `409` con el motivo **y la solicitud sigue en revisión** (para que el encargado la rechace explicando): `EQUIPO_NO_DISPONIBLE`, `FECHAS_VENCIDAS` (la fecha final ya no es posterior a la salida: violaría `prestamo_fechas_ck`) o `DEVUELTO_DESPUES` (una devolución del equipo es posterior a la salida). Nunca un 500.
+- **Aprobar un `mas_tiempo`** mueve `fecha_prevista` del préstamo a la fecha pedida y deja dos filas en la auditoría: `corregir_fecha` (con la fecha de antes y la de después, igual que `corregirPrestamo`) y `aprobar_solicitud`. Usa el mismo `for update` que `corregirPrestamo`, así una corrección o una devolución simultáneas esperan y la auditoría encadena bien. `409 PRESTAMO_DEVUELTO` si ya se devolvió; `409 FECHA_NO_POSTERIOR` si el vencimiento ya pasó de lo pedido.
+- **Dos solicitudes del mismo equipo aprobadas a la vez**, o una aprobación contra un registro manual: pelean por la misma fila del equipo (`update … where estado = 'disponible'`); gana una y la otra recibe `409` sin tocar nada.
+- Aprobar devuelve `{ solicitud, prestamoId }` (`prestamoId` es el préstamo que nació, o `null` en más tiempo).
+
+### Lo que ve cada rol
+
+- `GET /api/solicitudes?estado=&pagina=`: 20 por página, primero las que esperan respuesta (la más antigua arriba) y luego las respondidas (la más reciente arriba). Trae `conteos: { enRevision, aprobadas, rechazadas }` de lo que esa cuenta puede ver (el contador de la bandeja del encargado). El usuario solo ve las suyas porque el límite va **en la consulta**, no en lo que mande.
+- `GET /api/mis-prestamos?pagina=`: los préstamos de la persona de la cuenta (abiertos primero), con `estado` (`activo`, `vencido`, `devuelto`), `diasDeRetraso` y `conSolicitudPendiente`. Sin datos internos (quién lo registró). «Hoy» es el de la zona de la tabla `configuracion`, como en los avisos.
+- `GET /api/mis-avisos`: los avisos de **sus** préstamos vencidos, con la misma condición que la lista de avisos (uno ya atendido no aparece). Los de mantenimiento son internos.
+- `GET /api/equipos/disponibles`: `{ equipos: [{ id, tipo, numero }] }`. Está registrada **antes** de `GET /api/equipos/:id` (si no, «disponibles» se tomaría por un id) y fuera del rol de encargado y administrador. El resto del inventario sigue cerrado al usuario.
+
+Quien no tiene persona recibe listas vacías en las lecturas (no un error): solo pedir exige la persona.
+
+### Pruebas
+
+`servidor/pruebas/solicitudes/` (validación, rutas con la base real, lecturas del usuario y un recorrido completo), `servidor/pruebas/concurrencia/solicitudes.test.ts` (aprobar contra rechazar, aprobar dos veces, dos solicitudes del mismo equipo, aprobar contra un registro manual, y más tiempo contra una devolución y contra una corrección, 10 rondas cada una) y la matriz de permisos (`servidor/pruebas/permisos/matriz.test.ts`), que ahora tiene el mínimo «usuario» y anota las 7 rutas nuevas.
