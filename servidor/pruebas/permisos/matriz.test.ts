@@ -16,8 +16,9 @@ const ID_QUE_NO_EXISTE = '999999999';
 
 type Metodo = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 // Quién puede entrar: nadie hace falta (pública), cualquier cuenta con sesión, el encargado y el
-// administrador (staff) o solo el administrador.
-type Minimo = 'publica' | 'sesion' | 'staff' | 'administrador';
+// administrador (staff), solo el administrador o solo el rol usuario (lo suyo: pedir y ver sus
+// préstamos).
+type Minimo = 'publica' | 'sesion' | 'staff' | 'administrador' | 'usuario';
 
 interface RutaDeLaApi {
   metodo: Metodo;
@@ -51,6 +52,7 @@ const RUTAS: RutaDeLaApi[] = [
   // los ve y ejecuta la revisión» y «revisar a mano».
   { metodo: 'POST', ruta: '/api/avisos/revision', minimo: 'administrador', noEjecutar: true },
   { metodo: 'GET', ruta: '/api/equipos/tipos', minimo: 'staff' },
+  { metodo: 'GET', ruta: '/api/equipos/disponibles', minimo: 'sesion' },
   { metodo: 'GET', ruta: '/api/equipos', minimo: 'staff' },
   { metodo: 'GET', ruta: '/api/equipos/:id', minimo: 'staff' },
   { metodo: 'GET', ruta: '/api/equipos/:id/mantenimientos', minimo: 'staff' },
@@ -67,13 +69,21 @@ const RUTAS: RutaDeLaApi[] = [
   { metodo: 'POST', ruta: '/api/prestamos/:id/devolucion', minimo: 'staff' },
   { metodo: 'DELETE', ruta: '/api/prestamos/:id', minimo: 'staff' },
   { metodo: 'GET', ruta: '/api/personas', minimo: 'staff' },
+  { metodo: 'GET', ruta: '/api/solicitudes', minimo: 'sesion' },
+  { metodo: 'POST', ruta: '/api/solicitudes', minimo: 'usuario' },
+  { metodo: 'POST', ruta: '/api/solicitudes/:id/aprobar', minimo: 'staff' },
+  { metodo: 'POST', ruta: '/api/solicitudes/:id/rechazar', minimo: 'staff' },
+  { metodo: 'GET', ruta: '/api/mis-prestamos', minimo: 'usuario' },
+  { metodo: 'GET', ruta: '/api/mis-avisos', minimo: 'usuario' },
 ];
 
 const ROLES: Rol[] = ['usuario', 'encargado', 'administrador'];
 const puedeEntrar = (rol: Rol, minimo: Minimo): boolean =>
   minimo === 'publica' ||
   minimo === 'sesion' ||
-  (minimo === 'staff' ? rol !== 'usuario' : rol === 'administrador');
+  (minimo === 'usuario' && rol === 'usuario') ||
+  (minimo === 'staff' && rol !== 'usuario') ||
+  (minimo === 'administrador' && rol === 'administrador');
 const etiquetaDe = (r: RutaDeLaApi) => `${r.metodo} ${r.ruta}`;
 
 // --- Las rutas que de verdad tiene la aplicación, leídas de Express ---------------------------
@@ -95,6 +105,9 @@ const MONTAJES = [
   '/api/personas',
   '/api/auditoria',
   '/api/avisos',
+  '/api/solicitudes',
+  '/api/mis-prestamos',
+  '/api/mis-avisos',
 ];
 
 function rutasDeExpress(app: unknown, montajes: string[] = MONTAJES): string[] {
