@@ -3,6 +3,7 @@ import type { Response } from 'express';
 import { exigirCuentaLista, exigirRol, usuarioActual } from '../auth/middleware.ts';
 import type { ConsultaBd } from '../bd.ts';
 import { conId, idDe } from '../conId.ts';
+import { listarEquiposDisponibles } from '../solicitudes/lecturaUsuario.ts';
 import {
   actualizarEquipo,
   buscarEquipo,
@@ -56,6 +57,13 @@ export function crearRutasEquipos({ bd }: { bd: ConsultaBd }): Router {
   // Va antes de "/:id" para que "tipos" no se tome por un id.
   router.get('/tipos', consulta, async (_req, res) => {
     res.json({ tipos: await listarTipos(bd) });
+  });
+
+  // Los equipos que se pueden pedir: lectura para CUALQUIER cuenta con sesión (también el rol
+  // usuario, que no entra al resto del inventario) y sin datos internos. Va antes de "/:id" para
+  // que "disponibles" no se tome por un id.
+  router.get('/disponibles', async (_req, res) => {
+    res.json({ equipos: await listarEquiposDisponibles(bd) });
   });
 
   router.get('/', consulta, async (req, res) => {
