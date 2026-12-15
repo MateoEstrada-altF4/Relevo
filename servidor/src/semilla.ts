@@ -50,6 +50,9 @@ export async function sembrarUsuarios(
   // La cuenta Usuario necesita su persona para pedir equipos y ver sus préstamos (ver crearUsuario).
   // Se vincula aquí porque la semilla inserta la cuenta directo, sin pasar por crearUsuario, y solo
   // la de ella: no toca cuentas ajenas.
-  await rellenarPersonasDeUsuarios(bd, correosDeLaSemilla(dominio));
+  const { conflictos } = await rellenarPersonasDeUsuarios(bd, correosDeLaSemilla(dominio));
+  if (conflictos.length > 0) {
+    console.warn(`Sin persona (su nombre ya es de otra cuenta): ${conflictos.join(', ')}`);
+  }
   return CUENTAS.length;
 }

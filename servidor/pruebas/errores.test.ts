@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { conErroresDeBd } from '../src/bd.ts';
 import type { ConsultaBd } from '../src/bd.ts';
-import { ErrorDeBd, mensajeDe } from '../src/errores.ts';
+import { ErrorDeBd, manejarErrores, mensajeDe } from '../src/errores.ts';
 
 describe('mensajeDe', () => {
   test('devuelve el mensaje de un Error y el texto de cualquier otra cosa', () => {
@@ -60,5 +60,37 @@ describe('conErroresDeBd', () => {
       assert.equal(error.message, 'conexión rechazada');
       return true;
     });
+  });
+});
+
+describe('manejarErrores: interbloqueo', () => {
+  function responder(error: unknown) {
+    const salida: { estado?: number; cuerpo?: unknown } = {};
+    const res = {
+      headersSent: false,
+      status(estado: number) {
+        salida.estado = estado;
+        return this;
+      },
+      json(cuerpo: unknown) {
+        salida.cuerpo = cuerpo;
+        return this;
+      },
+    };
+    manejarErrores(error, {} as never, res as never, () => {});
+    return salida;
+  }
+
+  test('un interbloqueo o fallo de serialización se responde 409 («intenta de nuevo»), no 503', () => {
+    for (const code of ['40P01', '40001']) {
+      const salida = responder(new ErrorDeBd(Object.assign(new Error('deadlock'), { code })));
+      assert.equal(salida.estado, 409, code);
+      assert.match((salida.cuerpo as { error: string }).error, /Intenta de nuevo/);
+    }
+  });
+
+  test('cualquier otro fallo de la base sigue siendo 503', () => {
+    const salida = responder(new ErrorDeBd(new Error('se cayó')));
+    assert.equal(salida.estado, 503);
   });
 });

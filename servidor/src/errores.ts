@@ -61,6 +61,12 @@ export const manejarErrores: ErrorRequestHandler = (error, _req, res, next) => {
     next(error);
     return;
   }
+  // Un interbloqueo (40P01) o un fallo de serialización (40001): PostgreSQL abortó UNA de dos
+  // sentencias que se esperaban a la vez, y no cambió nada. Es seguro repetir la petición.
+  if (error instanceof ErrorDeBd && (error.code === '40P01' || error.code === '40001')) {
+    res.status(409).json({ error: 'Otra persona estaba cambiando lo mismo. Intenta de nuevo' });
+    return;
+  }
   if (error instanceof ErrorDeBd) {
     console.error('No se pudo completar la operación con la base de datos:', error.message);
     res.status(503).json(NO_DISPONIBLE);

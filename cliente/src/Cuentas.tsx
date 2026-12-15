@@ -135,7 +135,7 @@ export default function Cuentas({ usuario }: { usuario: UsuarioSesion }) {
       )}
       {dialogo?.tipo === 'editar' && (
         <DialogoEditarCuenta
-          key={dialogo.cuenta.id}
+          key={`${dialogo.cuenta.id}-${dialogo.cuenta.rol}-${dialogo.cuenta.activo}`}
           cuenta={dialogo.cuenta}
           alCerrar={() => setDialogo(null)}
           alEnviar={(cambios) => {
