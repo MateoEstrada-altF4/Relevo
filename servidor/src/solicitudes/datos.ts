@@ -359,6 +359,9 @@ export async function aprobarSolicitud(
 }
 
 // Aprobar «equipo»: crea el préstamo como lo hace `registrarPrestamo` (mismas guardas). Las partes:
+//   bloqueo: el equipo, bloqueado ANTES que la solicitud. Eliminar un equipo borra su fila y
+//          luego sus solicitudes en cascada: si aquí se bloqueara primero la solicitud, las dos
+//          operaciones se esperarían entre sí (deadlock, como con eliminar un préstamo).
 //   sol:   la solicitud, solo si sigue en revisión. El "for update" hace esperar a una respuesta
 //          que llegue a la vez; cuando la primera termina, la segunda vuelve a mirar, ya no la ve
 //          en revisión y no hace nada.
@@ -367,6 +370,9 @@ export async function aprobarSolicitud(
 //          salida. Dos solicitudes del mismo equipo, o una solicitud y un registro manual, se
 //          pelean aquí: el "update" de la segunda espera la fila del equipo, la vuelve a leer
 //          "prestado" y no devuelve nada.
+//   salida (en sol): si la fecha pedida es futura, el préstamo sale ese día y el equipo queda
+//          «prestado» desde la aprobación: una solicitud en revisión no aparta nada, pero una
+//          aprobada sí, aunque empiece más adelante (decisión del diseño).
 //   pre:   crea el préstamo de esa persona. Sale el mayor entre la fecha pedida y hoy; vence en la
 //          fecha final; la nota es el motivo; lo registra quien aprueba.
 //   apr:   marca la solicitud aprobada. Cuelga de `eq`: si el equipo no se pudo prestar, no
@@ -382,11 +388,16 @@ async function aprobarPedidoDeEquipo(
   let fila: FilaSolicitud | undefined;
   try {
     const { rows } = await bd.query<FilaSolicitud>(
-      `with sol as materialized (
+      `with bloqueo as materialized (
+         select e.id from equipo e
+          where e.id = (select equipo_id from solicitud where id = $1)
+            for update of e),
+       sol as materialized (
          select s.id, s.equipo_id, s.persona_id, s.fecha_hasta, s.motivo,
                 greatest(s.fecha_desde, $2::date) as salida
            from solicitud s
           where s.id = $1 and s.estado = 'en_revision' and s.tipo = 'equipo'
+            and exists (select 1 from bloqueo)
             for update of s),
        eq as (
          update equipo e set estado = $5, actualizado_en = now()

@@ -51,7 +51,8 @@ describe('lectura del usuario: mis préstamos, mis avisos y equipos disponibles'
     assert.equal(propio(vencido.id).estado, 'vencido');
     assert.ok(propio(vencido.id).diasDeRetraso >= 3);
     assert.equal(propio(devuelto.id).estado, 'devuelto');
-    assert.equal(propio(devuelto.id).observacionesDevolucion, 'Todo bien');
+    // El texto que escribe el personal al devolver NO se le muestra a la persona.
+    assert.ok(!('observacionesDevolucion' in propio(devuelto.id)));
     assert.equal(propio(activo.id).equipo.id, activo.equipoId);
     assert.deepEqual(cuerpo.conteos, { activos: 1, vencidos: 1, devueltos: 1 });
     assert.equal(cuerpo.total, 3);
@@ -62,7 +63,9 @@ describe('lectura del usuario: mis préstamos, mis avisos y equipos disponibles'
     );
     // Nada interno: ni quién lo registró ni datos de la persona.
     const claves = Object.keys(propio(activo.id)).sort();
-    assert.ok(!claves.includes('registradoPor') && !claves.includes('persona'), claves.join());
+    for (const interno of ['registradoPor', 'persona', 'nota', 'observacionesDevolucion']) {
+      assert.ok(!claves.includes(interno), `${interno} no debe salir: ${claves.join()}`);
+    }
   });
 
   test('mis préstamos marca cuál ya tiene una solicitud de más tiempo en revisión', async () => {

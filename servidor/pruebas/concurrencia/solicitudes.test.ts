@@ -291,4 +291,21 @@ describe('solicitudes: operaciones a la vez sobre lo mismo, con la base real', (
       assert.ok([200, 404].includes(aprobar.estado), JSON.stringify(aprobar));
     }
   });
+
+  test('aprobar un equipo contra eliminar ese equipo a la vez: nunca un 5xx por deadlock', async () => {
+    for (let ronda = 0; ronda < RONDAS; ronda++) {
+      const equipoId = await e.crearEquipo();
+      const id = await pedirEquipo(ana, equipoId);
+      const [aprobar, eliminar] = await Promise.all([
+        e.pedir(encargado, 'POST', `/api/solicitudes/${id}/aprobar`, {}),
+        e.pedir(admin, 'DELETE', `/api/equipos/${equipoId}`),
+      ]);
+      sinError5xx(aprobar, eliminar);
+      // O se elimina primero (la solicitud se borra en cascada y aprobar da 404), o se aprueba
+      // primero (nace el préstamo y el equipo ya tiene historial: eliminar da 409).
+      assert.ok([204, 409].includes(eliminar.estado), JSON.stringify(eliminar));
+      assert.ok([200, 404, 409].includes(aprobar.estado), JSON.stringify(aprobar));
+      assert.notEqual(aprobar.estado === 200, eliminar.estado === 204);
+    }
+  });
 });

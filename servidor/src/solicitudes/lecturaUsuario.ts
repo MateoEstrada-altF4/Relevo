@@ -19,8 +19,6 @@ export interface MiPrestamo {
   fechaPrevista: string;
   fechaDevolucion: string | null;
   diasDeRetraso: number;
-  nota: string | null;
-  observacionesDevolucion: string | null;
   // Si ya pidió más tiempo y espera respuesta: la pantalla no ofrece pedirlo otra vez.
   conSolicitudPendiente: boolean;
 }
@@ -35,8 +33,6 @@ interface FilaMiPrestamo {
   fecha_prevista: string;
   fecha_devolucion: string | null;
   dias_de_retraso: number;
-  nota: string | null;
-  observaciones_devolucion: string | null;
   con_solicitud_pendiente: boolean;
 }
 
@@ -91,7 +87,6 @@ export async function listarMisPrestamos(
             p.fecha_devolucion::text as fecha_devolucion,
             case when p.fecha_devolucion is null and p.fecha_prevista < hoy.dia
                  then (hoy.dia - p.fecha_prevista)::int else 0 end as dias_de_retraso,
-            p.nota, p.observaciones_devolucion,
             exists (select 1 from solicitud s
                      where s.prestamo_id = p.id and s.estado = 'en_revision')
               as con_solicitud_pendiente
@@ -116,8 +111,6 @@ export async function listarMisPrestamos(
       fechaPrevista: fila.fecha_prevista,
       fechaDevolucion: fila.fecha_devolucion,
       diasDeRetraso: fila.dias_de_retraso,
-      nota: fila.nota,
-      observacionesDevolucion: fila.observaciones_devolucion,
       conSolicitudPendiente: fila.con_solicitud_pendiente,
     })),
     total,

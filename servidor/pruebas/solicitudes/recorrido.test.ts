@@ -134,7 +134,7 @@ describe('recorrido completo de una solicitud', () => {
     const final = (await e.pedir(ana, 'GET', '/api/mis-prestamos'))
       .cuerpo as unknown as PaginaMisPrestamos;
     assert.equal(final.prestamos[0].estado, 'devuelto');
-    assert.equal(final.prestamos[0].observacionesDevolucion, 'Todo en orden');
+    assert.ok(!('observacionesDevolucion' in final.prestamos[0]));
     const libres = (await e.pedir(ana, 'GET', '/api/equipos/disponibles')).cuerpo as {
       equipos: Array<{ id: number }>;
     };
