@@ -8,6 +8,11 @@ export const ACCIONES_AUDITORIA = [
   'baja_equipo',
   'eliminar_equipo',
   'crear_cuenta',
+  'aprobar_solicitud',
+  'rechazar_solicitud',
+  'cambiar_rol',
+  'cambiar_estado_cuenta',
+  'cambiar_revision',
 ] as const;
 export type AccionAuditoria = (typeof ACCIONES_AUDITORIA)[number];
 

@@ -203,7 +203,7 @@ Registro de los cambios sensibles. Solo se inserta.
 |---|---|---|
 | id | BIGINT | PK |
 | usuario_id | INT | FK a usuario |
-| accion | VARCHAR(30) | eliminar_prestamo, corregir_fecha, baja_equipo, eliminar_equipo o crear_cuenta |
+| accion | VARCHAR(30) | eliminar_prestamo, corregir_fecha, baja_equipo, eliminar_equipo, crear_cuenta, aprobar_solicitud, rechazar_solicitud, cambiar_rol, cambiar_estado_cuenta o cambiar_revision |
 | registro_id | INT | id del registro afectado, sin FK porque puede ya no existir |
 | motivo | TEXT | obligatorio al eliminar un préstamo o dar de baja |
 | datos | JSONB | datos mínimos del registro o el cambio |

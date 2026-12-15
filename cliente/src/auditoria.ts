@@ -12,6 +12,11 @@ export const ACCIONES = [
   'baja_equipo',
   'eliminar_equipo',
   'crear_cuenta',
+  'aprobar_solicitud',
+  'rechazar_solicitud',
+  'cambiar_rol',
+  'cambiar_estado_cuenta',
+  'cambiar_revision',
 ] as const;
 export type AccionAuditoria = (typeof ACCIONES)[number];
 
@@ -47,6 +52,11 @@ const TEXTO_ACCION: Record<AccionAuditoria, string> = {
   baja_equipo: 'Equipo dado de baja',
   eliminar_equipo: 'Equipo eliminado',
   crear_cuenta: 'Cuenta creada',
+  aprobar_solicitud: 'Solicitud aprobada',
+  rechazar_solicitud: 'Solicitud rechazada',
+  cambiar_rol: 'Rol cambiado',
+  cambiar_estado_cuenta: 'Cuenta activada o desactivada',
+  cambiar_revision: 'Revisión diaria reprogramada',
 };
 
 export function textoAccion(accion: AccionAuditoria): string {
@@ -87,6 +97,21 @@ export function detalleDe(
       return esTexto(datos.email) && esTexto(datos.rol)
         ? `${datos.email} (${datos.rol})`
         : `Cuenta #${registroId}`;
+    case 'cambiar_rol': {
+      const { antes, despues } = datos;
+      return esTexto(antes) && esTexto(despues)
+        ? `Cuenta #${registroId} · ${antes} → ${despues}`
+        : `Cuenta #${registroId}`;
+    }
+    case 'cambiar_estado_cuenta':
+      return typeof datos.activo === 'boolean'
+        ? `Cuenta #${registroId} · ${datos.activo ? 'activada' : 'desactivada'}`
+        : `Cuenta #${registroId}`;
+    case 'aprobar_solicitud':
+    case 'rechazar_solicitud':
+      return `Solicitud #${registroId}`;
+    case 'cambiar_revision':
+      return 'Hora de la revisión diaria';
   }
 }
 

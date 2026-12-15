@@ -330,7 +330,9 @@ CREATE TABLE auditoria (
     usuario_id  INT         NOT NULL REFERENCES usuario (id) ON DELETE RESTRICT,
     accion      VARCHAR(30) NOT NULL
         CHECK (accion IN ('eliminar_prestamo', 'corregir_fecha', 'baja_equipo',
-                          'eliminar_equipo', 'crear_cuenta')),
+                          'eliminar_equipo', 'crear_cuenta', 'aprobar_solicitud',
+                          'rechazar_solicitud', 'cambiar_rol', 'cambiar_estado_cuenta',
+                          'cambiar_revision')),
     registro_id INT         NOT NULL,
     motivo      TEXT,
     datos       JSONB       NOT NULL,
@@ -345,7 +347,7 @@ CREATE INDEX auditoria_accion_registro_idx ON auditoria (accion, registro_id);
 COMMENT ON TABLE auditoria IS 'Rastro de los cambios sensibles. Solo se insertan filas, nunca se editan ni se borran';
 COMMENT ON COLUMN auditoria.id IS 'Identificador';
 COMMENT ON COLUMN auditoria.usuario_id IS 'Cuenta que hizo la acción (FK a usuario)';
-COMMENT ON COLUMN auditoria.accion IS 'eliminar_prestamo, corregir_fecha, baja_equipo, eliminar_equipo o crear_cuenta';
+COMMENT ON COLUMN auditoria.accion IS 'eliminar_prestamo, corregir_fecha, baja_equipo, eliminar_equipo, crear_cuenta, aprobar_solicitud, rechazar_solicitud, cambiar_rol, cambiar_estado_cuenta o cambiar_revision';
 COMMENT ON COLUMN auditoria.registro_id IS 'Id del registro afectado. Sin FK porque el registro puede ya no existir; la acción indica a qué tabla se refiere';
 COMMENT ON COLUMN auditoria.motivo IS 'Por qué se hizo. Obligatorio al eliminar un préstamo o dar de baja un equipo';
 COMMENT ON COLUMN auditoria.datos IS 'Datos mínimos del registro, o el valor de antes y el de después';

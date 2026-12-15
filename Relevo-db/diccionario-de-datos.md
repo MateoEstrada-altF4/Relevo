@@ -266,7 +266,7 @@ El rastro de los cambios sensibles. Solo se insertan filas, nunca se editan ni s
 
 Restricciones:
 
-- La acción solo puede ser eliminar_prestamo, corregir_fecha, baja_equipo, eliminar_equipo o crear_cuenta.
+- La acción solo puede ser eliminar_prestamo, corregir_fecha, baja_equipo, eliminar_equipo, crear_cuenta, aprobar_solicitud, rechazar_solicitud, cambiar_rol, cambiar_estado_cuenta o cambiar_revision.
 - El motivo es obligatorio al eliminar un préstamo o dar de baja un equipo, y no puede ir en blanco.
 - `registro_id` no es clave foránea, porque el registro puede ya no existir. La acción indica si se refiere a un préstamo, un equipo o una cuenta.
 - Hay un índice en `accion` y `registro_id`.

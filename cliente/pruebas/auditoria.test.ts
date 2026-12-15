@@ -17,6 +17,11 @@ describe('textoAccion', () => {
     assert.equal(textoAccion('baja_equipo'), 'Equipo dado de baja');
     assert.equal(textoAccion('eliminar_equipo'), 'Equipo eliminado');
     assert.equal(textoAccion('crear_cuenta'), 'Cuenta creada');
+    assert.equal(textoAccion('aprobar_solicitud'), 'Solicitud aprobada');
+    assert.equal(textoAccion('rechazar_solicitud'), 'Solicitud rechazada');
+    assert.equal(textoAccion('cambiar_rol'), 'Rol cambiado');
+    assert.equal(textoAccion('cambiar_estado_cuenta'), 'Cuenta activada o desactivada');
+    assert.equal(textoAccion('cambiar_revision'), 'Revisión diaria reprogramada');
   });
 });
 
@@ -55,6 +60,25 @@ describe('detalleDe', () => {
       detalleDe(registro('crear_cuenta', 9, { email: 'ana@relevo.test', rol: 'encargado' })),
       'ana@relevo.test (encargado)',
     );
+  });
+
+  test('un cambio de rol o de estado dice la cuenta y qué cambió', () => {
+    assert.equal(
+      detalleDe(registro('cambiar_rol', 5, { antes: 'usuario', despues: 'encargado' })),
+      'Cuenta #5 · usuario → encargado',
+    );
+    assert.equal(
+      detalleDe(registro('cambiar_estado_cuenta', 5, { activo: false })),
+      'Cuenta #5 · desactivada',
+    );
+    assert.equal(detalleDe(registro('cambiar_rol', 5, {})), 'Cuenta #5');
+    assert.equal(detalleDe(registro('cambiar_estado_cuenta', 5, {})), 'Cuenta #5');
+  });
+
+  test('una solicitud respondida y la revisión reprogramada se cuentan en una línea', () => {
+    assert.equal(detalleDe(registro('aprobar_solicitud', 8, {})), 'Solicitud #8');
+    assert.equal(detalleDe(registro('rechazar_solicitud', 8, {})), 'Solicitud #8');
+    assert.equal(detalleDe(registro('cambiar_revision', 1, {})), 'Hora de la revisión diaria');
   });
 
   test('con datos que no tienen la forma esperada, no se rompe y dice solo el registro', () => {
