@@ -48,11 +48,11 @@ export const SECCIONES: Record<Rol, Seccion[]> = {
   ],
 };
 
-// Dónde empieza cada rol al entrar (o al abrir "/").
 // Las rutas de avisos (la del personal y la del usuario): ahí va el contador de la barra lateral.
 export const esRutaDeAvisos = (ruta: RutaSeccion): boolean =>
   ruta === '/avisos' || ruta === '/mis-avisos';
 
+// Dónde empieza cada rol al entrar (o al abrir "/").
 export function inicioDe(rol: Rol): RutaSeccion {
   switch (rol) {
     case 'administrador':
