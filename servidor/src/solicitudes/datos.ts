@@ -464,6 +464,9 @@ async function diagnosticarPedidoDeEquipo(
 // Aprobar «mas_tiempo»: mueve `fecha_prevista` del préstamo a la fecha pedida, con la fila
 // "corregir_fecha" en la auditoría (la misma que deja `corregirPrestamo`, con la fecha de antes y la
 // de después). Las partes:
+//   bloqueo: el préstamo, solo si sigue abierto, bloqueado ANTES que la solicitud. Eliminar un
+//           préstamo bloquea el préstamo y luego borra sus solicitudes en cascada; si aquí se
+//           bloqueara primero la solicitud, las dos operaciones se esperarían entre sí (deadlock).
 //   sol:    la solicitud, solo si sigue en revisión (con el mismo "for update" de arriba).
 //   cambio: el préstamo, solo si sigue ABIERTO y si la fecha pedida sigue siendo posterior a su
 //           vencimiento (otra corrección pudo moverlo mientras tanto). Su "for update" es el de
@@ -478,9 +481,15 @@ async function aprobarMasTiempo(
   usuarioId: number,
 ): Promise<ResultadoRespuesta> {
   const { rows } = await bd.query<FilaSolicitud>(
-    `with sol as materialized (
+    `with bloqueo as materialized (
+       select pr.id from prestamo pr
+        where pr.id = (select prestamo_id from solicitud where id = $1)
+          and pr.fecha_devolucion is null
+          for update of pr),
+     sol as materialized (
        select s.id, s.prestamo_id, s.fecha_hasta from solicitud s
         where s.id = $1 and s.estado = 'en_revision' and s.tipo = 'mas_tiempo'
+          and exists (select 1 from bloqueo)
           for update of s),
      cambio as (
        update prestamo p
