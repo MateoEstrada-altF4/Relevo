@@ -112,6 +112,7 @@ body {
   --color-rl-arena: #e6c88c;
   --color-rl-indigo: #312783;
   --color-rl-teal: #004d70;
+  --color-rl-azul: #0060b9;
   --color-rl-foco: #0086ff;
 }
 
@@ -121,6 +122,11 @@ body {
 
 [data-tema='encargado'] {
   --acento: var(--color-rl-indigo);
+}
+
+/* El usuario usa el azul de su boceto (35 a 44): así su barra y sus botones se distinguen. */
+[data-tema='usuario'] {
+  --acento: var(--color-rl-azul);
 }
 
 @theme inline {

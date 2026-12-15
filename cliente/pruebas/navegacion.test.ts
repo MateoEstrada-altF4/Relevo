@@ -7,10 +7,10 @@ describe('navegación por rol', () => {
   test('cada rol empieza en su pantalla', () => {
     assert.equal(inicioDe('administrador'), '/equipos');
     assert.equal(inicioDe('encargado'), '/inventario');
-    assert.equal(inicioDe('usuario'), '/');
+    assert.equal(inicioDe('usuario'), '/mis-equipos');
   });
 
-  test('el administrador ve Equipos, Préstamos, Avisos, Cuentas, Revisión diaria y Auditoría; el encargado, Préstamos, Inventario y Avisos', () => {
+  test('el administrador ve Equipos, Préstamos, Avisos, Cuentas, Revisión diaria y Auditoría; el encargado, Préstamos, Inventario y Avisos; el usuario, Mis equipos, Disponibles, Mis préstamos y Avisos', () => {
     const rutas = (rol: 'administrador' | 'encargado' | 'usuario') =>
       SECCIONES[rol].map((seccion) => [seccion.ruta, seccion.etiqueta]);
     assert.deepEqual(rutas('administrador'), [
@@ -26,6 +26,11 @@ describe('navegación por rol', () => {
       ['/inventario', 'Inventario'],
       ['/avisos', 'Avisos'],
     ]);
-    assert.deepEqual(rutas('usuario'), []);
+    assert.deepEqual(rutas('usuario'), [
+      ['/mis-equipos', 'Mis equipos'],
+      ['/disponibles', 'Disponibles'],
+      ['/mis-prestamos', 'Mis préstamos'],
+      ['/mis-avisos', 'Avisos'],
+    ]);
   });
 });

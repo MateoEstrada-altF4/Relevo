@@ -14,6 +14,10 @@ const VARIANTES = {
   peligro: 'border-rl-peligro bg-white text-rl-peligro hover:bg-rl-hover',
 } as const;
 
+// Las clases de un botón, para un enlace que se ve como botón (ver EnlaceBoton).
+export const clasesDeBoton = (variante: keyof typeof VARIANTES = 'primario'): string =>
+  `${BASE_BOTON} ${VARIANTES[variante]}`;
+
 export function Boton({
   variante = 'primario',
   className = '',

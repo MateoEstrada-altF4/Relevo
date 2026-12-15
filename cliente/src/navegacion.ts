@@ -5,7 +5,17 @@ import type { Rol } from './useSesion.ts';
 // una (CONTENIDO, en App.tsx) tenga que nombrarlas todas: si se agrega una aquí y se olvida
 // allí, TypeScript lo marca al compilar en vez de fallar al abrirla.
 export type RutaSeccion =
-  '/auditoria' | '/avisos' | '/cuentas' | '/equipos' | '/inventario' | '/prestamos' | '/revision';
+  | '/auditoria'
+  | '/avisos'
+  | '/cuentas'
+  | '/disponibles'
+  | '/equipos'
+  | '/inventario'
+  | '/mis-avisos'
+  | '/mis-equipos'
+  | '/mis-prestamos'
+  | '/prestamos'
+  | '/revision';
 
 export interface Seccion {
   ruta: RutaSeccion;
@@ -30,17 +40,26 @@ export const SECCIONES: Record<Rol, Seccion[]> = {
     { ruta: '/inventario', etiqueta: 'Inventario', icono: 'equipos' },
     { ruta: '/avisos', etiqueta: 'Avisos', icono: 'alerta' },
   ],
-  usuario: [],
+  usuario: [
+    { ruta: '/mis-equipos', etiqueta: 'Mis equipos', icono: 'equipos' },
+    { ruta: '/disponibles', etiqueta: 'Disponibles', icono: 'filtros' },
+    { ruta: '/mis-prestamos', etiqueta: 'Mis préstamos', icono: 'reloj' },
+    { ruta: '/mis-avisos', etiqueta: 'Avisos', icono: 'campana' },
+  ],
 };
 
 // Dónde empieza cada rol al entrar (o al abrir "/").
-export function inicioDe(rol: Rol): RutaSeccion | '/' {
+// Las rutas de avisos (la del personal y la del usuario): ahí va el contador de la barra lateral.
+export const esRutaDeAvisos = (ruta: RutaSeccion): boolean =>
+  ruta === '/avisos' || ruta === '/mis-avisos';
+
+export function inicioDe(rol: Rol): RutaSeccion {
   switch (rol) {
     case 'administrador':
       return '/equipos';
     case 'encargado':
       return '/inventario';
     case 'usuario':
-      return '/';
+      return '/mis-equipos';
   }
 }

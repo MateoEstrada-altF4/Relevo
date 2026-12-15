@@ -1,21 +1,23 @@
 import { useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router';
-import BarraDeSesion from './components/BarraDeSesion.tsx';
 import CambiarPassword from './CambiarPassword.tsx';
 import { Centrado } from './components/formulario.tsx';
-import PanelEstado from './components/PanelEstado.tsx';
 import Auditoria from './Auditoria.tsx';
 import Avisos from './Avisos.tsx';
 import Cuentas from './Cuentas.tsx';
-import { ProveedorAvisos } from './AvisosContexto.tsx';
+import { ProveedorAvisos, ProveedorMisAvisos } from './AvisosContexto.tsx';
+import Disponibles from './Disponibles.tsx';
 import Revision from './Revision.tsx';
 import SeccionEquipos from './SeccionEquipos.tsx';
 import SeccionInventario from './SeccionInventario.tsx';
 import Login from './Login.tsx';
+import MisAvisos from './MisAvisos.tsx';
+import MisEquipos from './MisEquipos.tsx';
 import { inicioDe, SECCIONES } from './navegacion.ts';
 import type { RutaSeccion } from './navegacion.ts';
 import Shell from './components/Shell.tsx';
+import SeccionMisPrestamos from './SeccionMisPrestamos.tsx';
 import SeccionPrestamos from './SeccionPrestamos.tsx';
 import { pantallaPara } from './pantalla.ts';
 import { useSesion } from './useSesion.ts';
@@ -34,8 +36,12 @@ const CONTENIDO: Record<RutaSeccion, (usuario: UsuarioSesion) => ReactNode> = {
   '/auditoria': () => <Auditoria />,
   '/avisos': (usuario) => <Avisos usuario={usuario} />,
   '/cuentas': (usuario) => <Cuentas usuario={usuario} />,
+  '/disponibles': () => <Disponibles />,
   '/equipos': () => <SeccionEquipos />,
   '/inventario': () => <SeccionInventario />,
+  '/mis-avisos': () => <MisAvisos />,
+  '/mis-equipos': (usuario) => <MisEquipos usuario={usuario} />,
+  '/mis-prestamos': (usuario) => <SeccionMisPrestamos usuario={usuario} />,
   '/prestamos': (usuario) => <SeccionPrestamos usuario={usuario} />,
   '/revision': () => <Revision />,
 };
@@ -98,8 +104,8 @@ export default function App() {
   return pantalla;
 }
 
-// Con sesión: el encargado y el administrador trabajan dentro del Shell (barra lateral). El
-// usuario aún no tiene secciones: ve el estado del servidor en "/".
+// Con sesión, los tres roles trabajan dentro del Shell (barra lateral). Cada uno trae sus propios
+// avisos: el personal los de todos (/api/avisos) y el usuario solo los suyos (/api/mis-avisos).
 function AppConSesion({
   usuario,
   cerrarSesion,
@@ -107,34 +113,17 @@ function AppConSesion({
   usuario: UsuarioSesion;
   cerrarSesion: () => Promise<string | null>;
 }) {
-  if (usuario.rol !== 'usuario') {
-    return (
-      <ProveedorAvisos>
-        <Shell usuario={usuario} cerrarSesion={cerrarSesion}>
-          <RutasConBarraLateral usuario={usuario} />
-        </Shell>
-      </ProveedorAvisos>
-    );
-  }
+  const Proveedor = usuario.rol === 'usuario' ? ProveedorMisAvisos : ProveedorAvisos;
   return (
-    <Marco>
-      <Routes>
-        <Route
-          path="/"
-          element={
-            <>
-              <BarraDeSesion usuario={usuario} cerrarSesion={cerrarSesion} />
-              <PanelEstado />
-            </>
-          }
-        />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </Marco>
+    <Proveedor>
+      <Shell usuario={usuario} cerrarSesion={cerrarSesion}>
+        <RutasConBarraLateral usuario={usuario} />
+      </Shell>
+    </Proveedor>
   );
 }
 
-// El marco de las pantallas sin barra lateral: la cabecera con el nombre de la aplicación.
+// El marco de las pantallas sin barra lateral (cargando, login y cambio de contraseña): la cabecera con el nombre de la aplicación.
 function Marco({ children }: { children: ReactNode }) {
   return (
     <main className="flex min-h-dvh w-full flex-col px-[clamp(16px,3vw,40px)] pb-8">
