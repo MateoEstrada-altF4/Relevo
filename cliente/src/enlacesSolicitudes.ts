@@ -1,18 +1,23 @@
 // Los sitios donde las pantallas de consulta del usuario enlazan con las de solicitudes (pedir un
-// equipo, pedir más tiempo), que llegan en el PR siguiente (Issue #47). Hasta entonces esas
-// direcciones no existen: un botón que lleve a ellas caería en el inicio. Por eso los botones se
-// dibujan solo si SOLICITUDES_LISTAS es true.
-//
-// Para enganchar las pantallas nuevas (#47): poner SOLICITUDES_LISTAS en true, agregar sus rutas a
-// navegacion.ts y a CONTENIDO (App.tsx), y ajustar estas dos direcciones si hace falta.
-export const SOLICITUDES_LISTAS = false;
+// equipo, pedir más tiempo). SOLICITUDES_LISTAS apaga esos botones mientras esas pantallas no
+// existan: un botón que lleve a una dirección sin ruta caería en el inicio. Desde el Issue #47 las
+// pantallas existen y el interruptor está en true; se deja como la única palabra que decide si se
+// ofrecen.
+export const SOLICITUDES_LISTAS = true;
 
-// Pedir un equipo, con o sin uno elegido (desde «Disponibles» llega el id del equipo).
+// Pedir un equipo, con o sin uno elegido (desde «Disponibles» llega el id del equipo). Vive dentro de
+// la sección «Disponibles» (como en el boceto: la barra la deja marcada).
 export function urlSolicitar(equipoId?: number): string {
-  return equipoId === undefined ? '/solicitar' : `/solicitar?equipo=${equipoId}`;
+  return equipoId === undefined
+    ? '/disponibles/solicitar'
+    : `/disponibles/solicitar?equipo=${equipoId}`;
 }
 
-// Pedir más tiempo sobre un préstamo propio.
+// Pedir más tiempo sobre un préstamo propio: la ventana se abre sobre el préstamo.
 export function urlMasTiempo(prestamoId: number): string {
   return `/mis-prestamos/${prestamoId}/mas-tiempo`;
 }
+
+// Las solicitudes del usuario, y la pantalla que confirma que se envió una.
+export const URL_MIS_SOLICITUDES = '/mis-solicitudes';
+export const URL_SOLICITUD_ENVIADA = '/mis-solicitudes/enviada';

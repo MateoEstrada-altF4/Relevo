@@ -33,7 +33,7 @@ async function leerAvisos(signal: AbortSignal): Promise<Respuesta<ListaAvisos>> 
 
 // Vuelve a pedir al cambiar de pantalla y cada cinco minutos (no hay tiempo real). La primera vez
 // ya la pidió useCarga al montarse.
-function useRefrescoDeAvisos(recargar: () => Promise<boolean>) {
+export function useRefrescoDeAvisos(recargar: () => Promise<boolean>) {
   const { pathname } = useLocation();
   const primeraVez = useRef(true);
   useEffect(() => {

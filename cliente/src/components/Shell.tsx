@@ -2,8 +2,11 @@ import type { ReactNode } from 'react';
 import { NavLink } from 'react-router';
 import { Icono, Logo } from './Iconos.tsx';
 import { useTotalDeAvisos } from '../AvisosContexto.tsx';
+import { useTotalDeSolicitudes } from '../SolicitudesContexto.tsx';
 import { textoContador } from '../avisos.ts';
 import { esRutaDeAvisos, SECCIONES } from '../navegacion.ts';
+import type { RutaSeccion } from '../navegacion.ts';
+import { textoContadorSolicitudes } from '../solicitudes.ts';
 import { useSalir } from '../useSalir.ts';
 import { useSalud } from '../useSalud.ts';
 import { NOMBRE_ROL } from '../useSesion.ts';
@@ -34,6 +37,16 @@ export default function Shell({
   const { error, saliendo, salir } = useSalir(cerrarSesion);
   // Cuántos avisos hay abiertos: el número junto a «Avisos» se ve desde cualquier pantalla.
   const totalAvisos = useTotalDeAvisos();
+  // Y, para el encargado, cuántas solicitudes esperan respuesta junto a «Solicitudes».
+  const totalSolicitudes = useTotalDeSolicitudes();
+  // El número y el texto del lector de pantalla de las secciones que llevan contador.
+  const contadorDe = (ruta: RutaSeccion): { total: number; texto: string } | null => {
+    if (esRutaDeAvisos(ruta)) return { total: totalAvisos, texto: textoContador(totalAvisos) };
+    if (ruta === '/solicitudes') {
+      return { total: totalSolicitudes, texto: textoContadorSolicitudes(totalSolicitudes) };
+    }
+    return null;
+  };
   return (
     <div className="sistema-rl flex min-h-dvh flex-wrap bg-rl-fondo font-cuerpo text-[15px] leading-snug text-rl-tinta">
       <aside className="flex min-w-0 flex-[1_1_236px] flex-col border-r border-rl-linea bg-white">
@@ -42,30 +55,33 @@ export default function Shell({
         </div>
         <nav aria-label="Principal">
           <ul className="m-0 list-none p-0">
-            {SECCIONES[usuario.rol].map((seccion) => (
-              <li key={seccion.ruta}>
-                <NavLink
-                  to={seccion.ruta}
-                  aria-label={esRutaDeAvisos(seccion.ruta) ? textoContador(totalAvisos) : undefined}
-                  className={({ isActive }) =>
-                    `flex min-h-[50px] items-center gap-3 border-b border-rl-linea px-5 text-[14.5px] font-semibold ${
-                      isActive ? 'bg-acento text-white' : 'text-rl-tinta hover:bg-rl-hover'
-                    }`
-                  }
-                >
-                  <Icono nombre={seccion.icono} />
-                  {seccion.etiqueta}
-                  {esRutaDeAvisos(seccion.ruta) && totalAvisos > 0 && (
-                    <span
-                      aria-hidden="true"
-                      className="ml-auto min-w-6 rounded-full bg-rl-aviso px-2 py-0.5 text-center text-xs font-bold text-rl-tinta"
-                    >
-                      {totalAvisos}
-                    </span>
-                  )}
-                </NavLink>
-              </li>
-            ))}
+            {SECCIONES[usuario.rol].map((seccion) => {
+              const contador = contadorDe(seccion.ruta);
+              return (
+                <li key={seccion.ruta}>
+                  <NavLink
+                    to={seccion.ruta}
+                    aria-label={contador?.texto}
+                    className={({ isActive }) =>
+                      `flex min-h-[50px] items-center gap-3 border-b border-rl-linea px-5 text-[14.5px] font-semibold ${
+                        isActive ? 'bg-acento text-white' : 'text-rl-tinta hover:bg-rl-hover'
+                      }`
+                    }
+                  >
+                    <Icono nombre={seccion.icono} />
+                    {seccion.etiqueta}
+                    {contador !== null && contador.total > 0 && (
+                      <span
+                        aria-hidden="true"
+                        className="ml-auto min-w-6 rounded-full bg-rl-aviso px-2 py-0.5 text-center text-xs font-bold text-rl-tinta"
+                      >
+                        {contador.total}
+                      </span>
+                    )}
+                  </NavLink>
+                </li>
+              );
+            })}
           </ul>
         </nav>
         <div className="mt-auto">

@@ -1,30 +1,91 @@
-import { Link, useLocation, useParams } from 'react-router';
+import { useState } from 'react';
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router';
+import { pedir } from './api.ts';
 import Comprobante from './components/Comprobante.tsx';
 import { ErrorConReintento, Titulo } from './components/Controles.tsx';
 import EnlaceBoton from './components/EnlaceBoton.tsx';
 import EnlaceVolver from './components/EnlaceVolver.tsx';
 import { Icono } from './components/Iconos.tsx';
 import PildoraPrestamo from './components/PildoraPrestamo.tsx';
-import { SOLICITUDES_LISTAS, urlMasTiempo } from './enlacesSolicitudes.ts';
+import DialogoMasTiempo from './DialogoMasTiempo.tsx';
+import { SOLICITUDES_LISTAS, urlMasTiempo, URL_SOLICITUD_ENVIADA } from './enlacesSolicitudes.ts';
 import { fechaLarga, nombreDe } from './formato.ts';
-import { busquedaDeMisPrestamos, buscarMiPrestamo, estadoDeMiPrestamo } from './misPrestamos.ts';
+import {
+  busquedaDeMisPrestamos,
+  buscarMiPrestamo,
+  esAbierto,
+  estadoDeMiPrestamo,
+  urlMiPrestamo,
+} from './misPrestamos.ts';
 import type { MiPrestamo } from './misPrestamos.ts';
 import { hoyLocal } from './prestamos.ts';
+import { codigoDeError, cuerpoMasTiempo, marcaDeEnviada } from './solicitudes.ts';
+import type { Solicitud } from './solicitudes.ts';
 import { useMisPrestamos } from './useMisPrestamos.ts';
 import type { UsuarioSesion } from './useSesion.ts';
 
 // Un préstamo propio (boceto 42): el comprobante y cómo devolverlo. La ruta /mis-prestamos/:id
 // reutiliza el componente al pasar de un préstamo a otro; con key={id} React monta uno nuevo y una
 // respuesta tardía del anterior no pinta el equivocado.
-export default function MiPrestamo({ usuario }: { usuario: UsuarioSesion }) {
+// Con `masTiempo` (la ruta /mis-prestamos/:id/mas-tiempo) se abre además la ventana de pedir más
+// tiempo (boceto 43), de modo que la dirección de la ventana se puede abrir, recargar y volver atrás.
+export default function MiPrestamo({
+  usuario,
+  masTiempo = false,
+}: {
+  usuario: UsuarioSesion;
+  masTiempo?: boolean;
+}) {
   const { id = '' } = useParams();
-  return <Detalle key={id} id={id} usuario={usuario} />;
+  return <Detalle key={id} id={id} usuario={usuario} masTiempo={masTiempo} />;
 }
 
-function Detalle({ id, usuario }: { id: string; usuario: UsuarioSesion }) {
+function Detalle({
+  id,
+  usuario,
+  masTiempo,
+}: {
+  id: string;
+  usuario: UsuarioSesion;
+  masTiempo: boolean;
+}) {
   const { carga, recargar } = useMisPrestamos();
-  const volverA = `/mis-prestamos${busquedaDeMisPrestamos(useLocation().state)}`;
+  const ubicacion = useLocation();
+  const navegar = useNavigate();
+  const volverA = `/mis-prestamos${busquedaDeMisPrestamos(ubicacion.state)}`;
   const prestamo = carga.estado === 'listo' ? buscarMiPrestamo(carga.datos.prestamos, id) : null;
+  // Solo se puede pedir más tiempo sobre un préstamo propio, abierto y sin otra petición esperando
+  // (la regla del servidor, que es quien decide; aquí solo se evita abrir una ventana inútil).
+  const puedePedir = prestamo !== null && esAbierto(prestamo) && !prestamo.conSolicitudPendiente;
+  // Si el servidor contestó que algo cambió (409), al cerrar la ventana se vuelve a leer el préstamo
+  // para que el botón y los textos dejen de ofrecer lo que ya no se puede.
+  const [hayConflicto, setHayConflicto] = useState(false);
+  const direccion = urlMiPrestamo(prestamo?.id ?? 0);
+
+  async function pedirMasTiempo(
+    prestamoActual: MiPrestamo,
+    datos: { fechaHasta: string; motivo: string },
+  ): Promise<string | null> {
+    const respuesta = await pedir<{ solicitud: Solicitud }>('/api/solicitudes', {
+      metodo: 'POST',
+      cuerpo: cuerpoMasTiempo(prestamoActual.id, datos),
+    });
+    if (respuesta.ok) {
+      void navegar(URL_SOLICITUD_ENVIADA, {
+        state: { enviada: marcaDeEnviada(respuesta.datos.solicitud) },
+      });
+      return null;
+    }
+    if (respuesta.estado === 409 || codigoDeError(respuesta.cuerpo) === 'PRESTAMO_NO_EXISTE') {
+      setHayConflicto(true);
+    }
+    return respuesta.error;
+  }
+
+  function cerrarVentana() {
+    void navegar(direccion, { replace: true, state: ubicacion.state });
+    if (hayConflicto) void recargar();
+  }
 
   return (
     <>
@@ -43,7 +104,21 @@ function Detalle({ id, usuario }: { id: string; usuario: UsuarioSesion }) {
             </Link>
           </p>
         ) : (
-          <Contenido prestamo={prestamo} usuario={usuario} />
+          <>
+            <Contenido prestamo={prestamo} usuario={usuario} />
+            {masTiempo &&
+              (puedePedir ? (
+                <DialogoMasTiempo
+                  prestamo={prestamo}
+                  alEnviar={(datos) => pedirMasTiempo(prestamo, datos)}
+                  alCerrar={cerrarVentana}
+                />
+              ) : (
+                // Ya devuelto, o ya con una petición esperando: la dirección no tiene qué abrir y se
+                // vuelve al préstamo, que explica por qué.
+                <Navigate to={direccion} replace state={ubicacion.state} />
+              ))}
+          </>
         ))}
     </>
   );

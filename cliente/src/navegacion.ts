@@ -14,8 +14,10 @@ export type RutaSeccion =
   | '/mis-avisos'
   | '/mis-equipos'
   | '/mis-prestamos'
+  | '/mis-solicitudes'
   | '/prestamos'
-  | '/revision';
+  | '/revision'
+  | '/solicitudes';
 
 export interface Seccion {
   ruta: RutaSeccion;
@@ -39,10 +41,12 @@ export const SECCIONES: Record<Rol, Seccion[]> = {
     { ruta: '/prestamos', etiqueta: 'Préstamos', icono: 'prestamos' },
     { ruta: '/inventario', etiqueta: 'Inventario', icono: 'equipos' },
     { ruta: '/avisos', etiqueta: 'Avisos', icono: 'alerta' },
+    { ruta: '/solicitudes', etiqueta: 'Solicitudes', icono: 'prestamos' },
   ],
   usuario: [
     { ruta: '/mis-equipos', etiqueta: 'Mis equipos', icono: 'equipos' },
     { ruta: '/disponibles', etiqueta: 'Disponibles', icono: 'filtros' },
+    { ruta: '/mis-solicitudes', etiqueta: 'Mis solicitudes', icono: 'prestamos' },
     { ruta: '/mis-prestamos', etiqueta: 'Mis préstamos', icono: 'reloj' },
     { ruta: '/mis-avisos', etiqueta: 'Avisos', icono: 'campana' },
   ],
