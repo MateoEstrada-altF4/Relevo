@@ -138,10 +138,7 @@ describe('cuentas: lista, cambios de rol y de estado, y personas', () => {
       const rastro = await auditoriaDe('cambiar_rol', objetivo.id);
       assert.equal(rastro.length, 1);
       assert.equal(rastro[0].usuario_id, admin.id);
-      assert.deepEqual(rastro[0].datos, {
-        antes: { rol: 'encargado' },
-        despues: { rol: 'administrador' },
-      });
+      assert.deepEqual(rastro[0].datos, { antes: 'encargado', despues: 'administrador' });
       assert.deepEqual(await auditoriaDe('cambiar_estado_cuenta', objetivo.id), []);
     });
 

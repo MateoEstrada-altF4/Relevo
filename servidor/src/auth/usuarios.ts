@@ -266,8 +266,7 @@ export async function cambiarCuenta(
        rastro_rol as (
          insert into auditoria (usuario_id, accion, registro_id, datos)
          select $4::int, 'cambiar_rol', o.id,
-                jsonb_build_object('antes', jsonb_build_object('rol', o.rol),
-                                   'despues', jsonb_build_object('rol', o.rol_nuevo))
+                jsonb_build_object('antes', o.rol, 'despues', o.rol_nuevo)
            from objetivo o
            join cambio c on c.id = o.id
           where o.rol_nuevo <> o.rol
