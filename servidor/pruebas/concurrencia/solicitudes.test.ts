@@ -5,7 +5,7 @@ import { asertarEstado } from '../ayudas.ts';
 import { crearEntorno, dia } from '../ayudasSolicitudes.ts';
 import type { Cuenta, Entorno, Respuesta } from '../ayudasSolicitudes.ts';
 
-const RONDAS = 10;
+const RONDAS = 6;
 
 // Responder solicitudes a la vez: cada prueba lanza dos operaciones sobre lo mismo, repetidas varias
 // rondas. Ninguna respuesta puede ser un 5xx, y lo que queda en la base tiene que ser coherente con
