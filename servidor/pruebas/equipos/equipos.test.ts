@@ -8,7 +8,13 @@ import type { Rol } from '../../src/auth/usuarios.ts';
 import { crearApp } from '../../src/app.ts';
 import { crearPool } from '../../src/bd.ts';
 import { EstadoEquipo } from '../../src/equipos/modelo.ts';
-import { borrarUsuariosDePrueba, crearUsuarioDePrueba, asertarEstado } from '../ayudas.ts';
+import {
+  borrarUsuariosDePrueba,
+  crearUsuarioDePrueba,
+  asertarEstado,
+  fijarEstado,
+  TIPO_DE_PRUEBA,
+} from '../ayudas.ts';
 
 const ETIQUETA = 'equipos';
 const LIMITE_ALTO = { maximo: 1000, ventanaMs: 60_000 };
@@ -106,7 +112,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
   // Crea un equipo como administrador y devuelve su id.
   async function crear(datos: Record<string, unknown> = {}): Promise<number> {
     const r = await pedir('POST', '/api/equipos', cookies.administrador, {
-      tipo: 'laptop',
+      tipo: TIPO_DE_PRUEBA,
       numeroSerie: serieNueva(),
       ...datos,
     });
@@ -134,11 +140,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
                case when $4::boolean then null else $3::int end)`,
       [equipoId, persona.rows[0].id, admin.rows[0].id, abierto],
     );
-    if (abierto)
-      await pool.query(`update equipo set estado = $2 where id = $1`, [
-        equipoId,
-        EstadoEquipo.PRESTADO,
-      ]);
+    if (abierto) await fijarEstado(pool, equipoId, EstadoEquipo.PRESTADO);
     return nombre;
   }
 
@@ -172,7 +174,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
       assert.equal((await pedir('GET', `/api/equipos/${id}`, cookies.encargado)).estado, 200);
       assert.equal((await pedir('GET', '/api/equipos/tipos', cookies.encargado)).estado, 200);
 
-      const nuevo = { tipo: 'laptop', numeroSerie: serieNueva() };
+      const nuevo = { tipo: TIPO_DE_PRUEBA, numeroSerie: serieNueva() };
       assert.equal((await pedir('POST', '/api/equipos', cookies.encargado, nuevo)).estado, 403);
       assert.equal(
         (await pedir('PATCH', `/api/equipos/${id}`, cookies.encargado, { numero: 9 })).estado,
@@ -261,7 +263,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
     });
 
     test('la lista filtra por tipo y por estado, y rechaza filtros inválidos', async () => {
-      const laptop = await crear({ tipo: 'laptop' });
+      const laptop = await crear({ tipo: TIPO_DE_PRUEBA });
       const monitor = await crear({ tipo: 'monitor' });
 
       const porTipo = await pedir('GET', '/api/equipos?tipo=monitor', cookies.administrador);
@@ -292,7 +294,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
     test('crea con todos los datos y devuelve las fechas como texto AAAA-MM-DD', async () => {
       const serie = serieNueva();
       const r = await pedir('POST', '/api/equipos', cookies.administrador, {
-        tipo: 'laptop',
+        tipo: TIPO_DE_PRUEBA,
         numero: 9001,
         numeroSerie: serie,
         frecuenciaMantenimientoMeses: 6,
@@ -304,7 +306,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
         { ...r.cuerpo?.equipo, id: 0 },
         {
           id: 0,
-          tipo: 'laptop',
+          tipo: TIPO_DE_PRUEBA,
           numero: 9001,
           numeroSerie: serie,
           estado: EstadoEquipo.DISPONIBLE,
@@ -343,9 +345,9 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
     });
 
     test('el mismo número en el mismo tipo da 409; en otro tipo se permite', async () => {
-      await crear({ tipo: 'laptop', numero: 9200 });
+      await crear({ tipo: TIPO_DE_PRUEBA, numero: 9200 });
       const repetido = await pedir('POST', '/api/equipos', cookies.administrador, {
-        tipo: 'laptop',
+        tipo: TIPO_DE_PRUEBA,
         numero: 9200,
         numeroSerie: serieNueva(),
       });
@@ -374,16 +376,16 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
         'sin tipo': { numero: 9300 },
         'tipo que no existe': { tipo: 'impresora' },
         'tipo de otro tipo de dato': { tipo: 5 },
-        'número cero': { tipo: 'laptop', numero: 0 },
-        'número con decimales': { tipo: 'laptop', numero: 1.5 },
-        'número como texto': { tipo: 'laptop', numero: '12' },
-        'serie vacía': { tipo: 'laptop', numeroSerie: '   ' },
-        'serie demasiado larga': { tipo: 'laptop', numeroSerie: 'x'.repeat(51) },
-        'frecuencia cero': { tipo: 'laptop', frecuenciaMantenimientoMeses: 0 },
-        'fecha con formato malo': { tipo: 'laptop', ultimoMantenimiento: '15/01/2026' },
-        'fecha que no existe': { tipo: 'laptop', ultimoMantenimiento: '2026-02-30' },
+        'número cero': { tipo: TIPO_DE_PRUEBA, numero: 0 },
+        'número con decimales': { tipo: TIPO_DE_PRUEBA, numero: 1.5 },
+        'número como texto': { tipo: TIPO_DE_PRUEBA, numero: '12' },
+        'serie vacía': { tipo: TIPO_DE_PRUEBA, numeroSerie: '   ' },
+        'serie demasiado larga': { tipo: TIPO_DE_PRUEBA, numeroSerie: 'x'.repeat(51) },
+        'frecuencia cero': { tipo: TIPO_DE_PRUEBA, frecuenciaMantenimientoMeses: 0 },
+        'fecha con formato malo': { tipo: TIPO_DE_PRUEBA, ultimoMantenimiento: '15/01/2026' },
+        'fecha que no existe': { tipo: TIPO_DE_PRUEBA, ultimoMantenimiento: '2026-02-30' },
         'próximo antes del último': {
-          tipo: 'laptop',
+          tipo: TIPO_DE_PRUEBA,
           ultimoMantenimiento: '2026-05-01',
           proximoMantenimiento: '2026-04-01',
         },

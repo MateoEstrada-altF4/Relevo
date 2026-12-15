@@ -10,7 +10,12 @@ import { crearPool, type ConsultaBd } from '../../src/bd.ts';
 import { corregirPrestamo, eliminarPrestamo } from '../../src/prestamos/datos.ts';
 import { revisar } from '../../src/revision/revisar.ts';
 import { EstadoEquipo } from '../../src/equipos/modelo.ts';
-import { borrarUsuariosDePrueba, crearUsuarioDePrueba, asertarEstado } from '../ayudas.ts';
+import {
+  asertarEstado,
+  borrarUsuariosDePrueba,
+  crearUsuarioDePrueba,
+  TIPO_DE_PRUEBA,
+} from '../ayudas.ts';
 import { borrarCorridasDePrueba } from '../ayudasRevision.ts';
 
 const ETIQUETA = 'cruzada';
@@ -88,12 +93,13 @@ describe('operaciones distintas a la vez sobre lo mismo, con la base real', () =
   async function crearEquipo(): Promise<number> {
     const { rows } = await pool.query<{ id: number }>(
       `insert into equipo (tipo_equipo_id, numero, numero_serie, estado)
-       values ((select id from tipo_equipo where nombre = 'laptop'), $1, $2, $3)
+       values ((select id from tipo_equipo where nombre = $4), $1, $2, $3)
        returning id`,
       [
         randomInt(100_000, 2_000_000_000),
         `${PREFIJO_SERIE}${randomUUID().slice(0, 8)}`,
         EstadoEquipo.DISPONIBLE,
+        TIPO_DE_PRUEBA,
       ],
     );
     return rows[0].id;

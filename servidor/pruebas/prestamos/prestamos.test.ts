@@ -9,7 +9,13 @@ import { crearApp } from '../../src/app.ts';
 import { crearPool } from '../../src/bd.ts';
 import { sumarDias } from '../../src/prestamos/modelo.ts';
 import { EstadoEquipo } from '../../src/equipos/modelo.ts';
-import { borrarUsuariosDePrueba, crearUsuarioDePrueba, asertarEstado } from '../ayudas.ts';
+import {
+  borrarUsuariosDePrueba,
+  crearUsuarioDePrueba,
+  asertarEstado,
+  fijarEstado,
+  TIPO_DE_PRUEBA,
+} from '../ayudas.ts';
 
 const ETIQUETA = 'prestamos';
 const LIMITE_ALTO = { maximo: 1000, ventanaMs: 60_000 };
@@ -113,7 +119,7 @@ describe('/api/prestamos con la base de datos real', () => {
   async function crearEquipo(estado: EstadoEquipo = EstadoEquipo.DISPONIBLE): Promise<number> {
     const { rows } = await pool.query<{ id: number }>(
       `insert into equipo (tipo_equipo_id, numero, numero_serie, estado, dado_de_baja_en)
-       values ((select id from tipo_equipo where nombre = 'laptop'), $1, $2, $3::varchar,
+       values ((select id from tipo_equipo where nombre = $5), $1, $2, $3::varchar,
                case when $3::varchar = $4 then now() end)
        returning id`,
       [
@@ -121,6 +127,7 @@ describe('/api/prestamos con la base de datos real', () => {
         `${PREFIJO_SERIE}${randomUUID().slice(0, 8)}`,
         estado,
         EstadoEquipo.DE_BAJA,
+        TIPO_DE_PRUEBA,
       ],
     );
     return rows[0].id;
@@ -203,7 +210,7 @@ describe('/api/prestamos con la base de datos real', () => {
       assert.ok(prestamo);
       assert.equal(prestamo.persona, datos.persona);
       assert.equal(prestamo.equipo.id, equipoId);
-      assert.equal(prestamo.equipo.tipo, 'laptop');
+      assert.equal(prestamo.equipo.tipo, TIPO_DE_PRUEBA);
       assert.equal(prestamo.fechaSalida, datos.fechaSalida);
       assert.equal(prestamo.fechaPrevista, datos.fechaPrevista);
       assert.equal(prestamo.fechaDevolucion, null);
@@ -304,10 +311,7 @@ describe('/api/prestamos con la base de datos real', () => {
                 devolucion_registrada_por = registrado_por where id = $1`,
         [primero.cuerpo?.prestamo?.id, sumarDias(hoy(), -2)],
       );
-      await pool.query(`update equipo set estado = $2 where id = $1`, [
-        equipoId,
-        EstadoEquipo.DISPONIBLE,
-      ]);
+      await fijarEstado(pool, equipoId, EstadoEquipo.DISPONIBLE);
 
       const antes = await pedir(
         'POST',
@@ -584,10 +588,7 @@ describe('/api/prestamos con la base de datos real', () => {
 
     test('si el equipo pasó a mantenimiento, el préstamo se elimina y el equipo no cambia', async () => {
       const prestamo = await registrar();
-      await pool.query(`update equipo set estado = $2 where id = $1`, [
-        prestamo.equipo.id,
-        EstadoEquipo.EN_MANTENIMIENTO,
-      ]);
+      await fijarEstado(pool, prestamo.equipo.id, EstadoEquipo.EN_MANTENIMIENTO);
       const r = await eliminar(prestamo.id, { motivo: 'Error' });
       assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
       assert.equal(await existe(prestamo.id), false);
@@ -841,10 +842,7 @@ describe('/api/prestamos con la base de datos real', () => {
 
     test('si el equipo pasó a mantenimiento, el préstamo se cierra y el equipo no cambia', async () => {
       const prestamo = await registrar();
-      await pool.query(`update equipo set estado = $2 where id = $1`, [
-        prestamo.equipo.id,
-        EstadoEquipo.EN_MANTENIMIENTO,
-      ]);
+      await fijarEstado(pool, prestamo.equipo.id, EstadoEquipo.EN_MANTENIMIENTO);
       const r = await devolver(prestamo.id, { fechaDevolucion: hoy() });
       assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
       asertarEstado(await estadoDe(prestamo.equipo.id), EstadoEquipo.EN_MANTENIMIENTO);

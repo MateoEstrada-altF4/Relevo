@@ -3,9 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { crearEquipo } from '../src/equipos/datos.ts';
 import { EstadoEquipo } from '../src/equipos/modelo.ts';
-
-// El tipo de los equipos de estas pruebas.
-export const TIPO_DE_PRUEBA = 'laptop';
+import { TIPO_DE_PRUEBA } from './ayudas.ts';
 
 // Estas pruebas NO usan el número automático (el mayor + 1): corren en paralelo con otros archivos
 // que también crean equipos, y si dos altas coinciden en el mismo número automático, a quien le toca

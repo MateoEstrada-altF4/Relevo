@@ -7,7 +7,7 @@ import type pg from 'pg';
 import type { Rol } from '../../src/auth/usuarios.ts';
 import { crearApp } from '../../src/app.ts';
 import { crearPool } from '../../src/bd.ts';
-import { borrarUsuariosDePrueba, crearUsuarioDePrueba } from '../ayudas.ts';
+import { borrarUsuariosDePrueba, crearUsuarioDePrueba, TIPO_DE_PRUEBA } from '../ayudas.ts';
 
 const ETIQUETA = 'auditoria';
 const LIMITE_ALTO = { maximo: 1000, ventanaMs: 60_000 };
@@ -95,8 +95,12 @@ describe('GET /api/auditoria con la base de datos real', () => {
   async function crearEquipo(): Promise<number> {
     const { rows } = await pool.query<{ id: number }>(
       `insert into equipo (tipo_equipo_id, numero, numero_serie)
-       values ((select id from tipo_equipo where nombre = 'laptop'), $1, $2) returning id`,
-      [randomInt(100_000, 2_000_000_000), `${PREFIJO_SERIE}${randomUUID().slice(0, 8)}`],
+       values ((select id from tipo_equipo where nombre = $3), $1, $2) returning id`,
+      [
+        randomInt(100_000, 2_000_000_000),
+        `${PREFIJO_SERIE}${randomUUID().slice(0, 8)}`,
+        TIPO_DE_PRUEBA,
+      ],
     );
     return rows[0].id;
   }

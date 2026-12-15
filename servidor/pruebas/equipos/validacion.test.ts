@@ -8,6 +8,7 @@ import {
 } from '../../src/equipos/validacion.ts';
 import type { Lectura } from '../../src/validacion.ts';
 import { EstadoEquipo } from '../../src/equipos/modelo.ts';
+import { TIPO_DE_PRUEBA } from '../ayudas.ts';
 
 // Pruebas de la validación de equipos con valores sueltos: sin servidor ni base.
 function error<T>(lectura: Lectura<T>): string {
@@ -27,7 +28,7 @@ describe('validarEquipoNuevo', () => {
     });
     assert.deepEqual(lectura, {
       datos: {
-        tipo: 'laptop',
+        tipo: TIPO_DE_PRUEBA,
         numero: 3,
         numeroSerie: 'SN-1',
         frecuenciaMantenimientoMeses: 6,
@@ -52,7 +53,7 @@ describe('validarEquipoNuevo', () => {
   test('el número es un entero mayor que 0 que cabe en la base', () => {
     for (const numero of [0, -1, 1.5, '3', 2_147_483_648]) {
       assert.equal(
-        error(validarEquipoNuevo({ tipo: 'laptop', numero })),
+        error(validarEquipoNuevo({ tipo: TIPO_DE_PRUEBA, numero })),
         'El número debe ser un entero mayor que 0',
       );
     }
@@ -60,22 +61,25 @@ describe('validarEquipoNuevo', () => {
 
   test('la serie y la frecuencia aceptan null para dejarlas vacías', () => {
     const lectura = validarEquipoNuevo({
-      tipo: 'laptop',
+      tipo: TIPO_DE_PRUEBA,
       numeroSerie: null,
       frecuenciaMantenimientoMeses: null,
     });
     assert.deepEqual(lectura, {
-      datos: { tipo: 'laptop', numeroSerie: null, frecuenciaMantenimientoMeses: null },
+      datos: { tipo: TIPO_DE_PRUEBA, numeroSerie: null, frecuenciaMantenimientoMeses: null },
     });
   });
 
   test('rechaza una serie vacía o demasiado larga y una frecuencia fuera de rango', () => {
     for (const numeroSerie of ['  ', 'x'.repeat(51)]) {
-      assert.match(error(validarEquipoNuevo({ tipo: 'laptop', numeroSerie })), /número de serie/);
+      assert.match(
+        error(validarEquipoNuevo({ tipo: TIPO_DE_PRUEBA, numeroSerie })),
+        /número de serie/,
+      );
     }
     for (const frecuenciaMantenimientoMeses of [0, 1201, 2.5]) {
       assert.match(
-        error(validarEquipoNuevo({ tipo: 'laptop', frecuenciaMantenimientoMeses })),
+        error(validarEquipoNuevo({ tipo: TIPO_DE_PRUEBA, frecuenciaMantenimientoMeses })),
         /frecuencia de mantenimiento/,
       );
     }
@@ -84,7 +88,7 @@ describe('validarEquipoNuevo', () => {
   test('las fechas deben ser AAAA-MM-DD y existir de verdad', () => {
     for (const fecha of ['2026-02-30', '15/01/2026', '2026-1-5', 20260115]) {
       assert.equal(
-        error(validarEquipoNuevo({ tipo: 'laptop', ultimoMantenimiento: fecha })),
+        error(validarEquipoNuevo({ tipo: TIPO_DE_PRUEBA, ultimoMantenimiento: fecha })),
         'Las fechas de mantenimiento deben ser AAAA-MM-DD',
       );
     }
@@ -95,7 +99,7 @@ describe('validarEquipoNuevo', () => {
       assert.equal(
         error(
           validarEquipoNuevo({
-            tipo: 'laptop',
+            tipo: TIPO_DE_PRUEBA,
             ultimoMantenimiento: '2026-01-15',
             proximoMantenimiento: proximo,
           }),
@@ -125,8 +129,8 @@ describe('validarCambiosEquipo', () => {
 describe('validarFiltros', () => {
   test('acepta un tipo y un estado conocidos, o ninguno', () => {
     assert.deepEqual(validarFiltros({}), { datos: {} });
-    assert.deepEqual(validarFiltros({ tipo: 'laptop', estado: 'prestado' }), {
-      datos: { tipo: 'laptop', estado: EstadoEquipo.PRESTADO },
+    assert.deepEqual(validarFiltros({ tipo: TIPO_DE_PRUEBA, estado: 'prestado' }), {
+      datos: { tipo: TIPO_DE_PRUEBA, estado: EstadoEquipo.PRESTADO },
     });
   });
 

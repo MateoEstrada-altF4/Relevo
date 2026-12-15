@@ -3,13 +3,14 @@ import { describe, test } from 'node:test';
 import type { ConsultaBd } from '../../src/bd.ts';
 import { crearEquipo } from '../../src/equipos/datos.ts';
 import { EstadoEquipo } from '../../src/equipos/modelo.ts';
+import { TIPO_DE_PRUEBA } from '../ayudas.ts';
 
 // El reintento del número automático, con una base falsa: así el choque entre dos altas
 // simultáneas ocurre siempre, no solo cuando las dos peticiones coinciden por casualidad.
 
 const FILA_EQUIPO = {
   id: 7,
-  tipo: 'laptop',
+  tipo: TIPO_DE_PRUEBA,
   numero: 13,
   numero_serie: null,
   estado: EstadoEquipo.DISPONIBLE,
@@ -45,14 +46,14 @@ function baseQueChocaUnaVez() {
 describe('crearEquipo: número automático', () => {
   test('si el número calculado choca, se reintenta una vez y se crea', async () => {
     const { bd, inserts } = baseQueChocaUnaVez();
-    const resultado = await crearEquipo(bd, { tipo: 'laptop' });
+    const resultado = await crearEquipo(bd, { tipo: TIPO_DE_PRUEBA });
     assert.ok('equipo' in resultado);
     assert.equal(inserts(), 2);
   });
 
   test('si el número lo escribió la persona, no se reintenta: el choque es real', async () => {
     const { bd, inserts } = baseQueChocaUnaVez();
-    const resultado = await crearEquipo(bd, { tipo: 'laptop', numero: 13 });
+    const resultado = await crearEquipo(bd, { tipo: TIPO_DE_PRUEBA, numero: 13 });
     assert.deepEqual(resultado, { problema: 'numero' });
     assert.equal(inserts(), 1);
   });
