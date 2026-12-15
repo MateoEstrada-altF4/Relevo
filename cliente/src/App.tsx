@@ -7,6 +7,7 @@ import { Centrado } from './components/formulario.tsx';
 import PanelEstado from './components/PanelEstado.tsx';
 import Auditoria from './Auditoria.tsx';
 import Avisos from './Avisos.tsx';
+import Cuentas from './Cuentas.tsx';
 import { ProveedorAvisos } from './AvisosContexto.tsx';
 import Equipos from './Equipos.tsx';
 import Inventario from './Inventario.tsx';
@@ -31,6 +32,7 @@ function temaDe(sesion: Sesion): 'neutro' | Rol {
 const CONTENIDO: Record<RutaSeccion, (usuario: UsuarioSesion) => ReactNode> = {
   '/auditoria': () => <Auditoria />,
   '/avisos': (usuario) => <Avisos usuario={usuario} />,
+  '/cuentas': (usuario) => <Cuentas usuario={usuario} />,
   '/equipos': () => <Equipos />,
   '/inventario': () => <Inventario />,
   '/prestamos': (usuario) => <SeccionPrestamos usuario={usuario} />,

@@ -68,9 +68,11 @@ export function Campo({
   min,
   max,
   lista,
+  placeholder,
+  autoComplete,
 }: {
   etiqueta: string;
-  tipo: 'text' | 'number' | 'date';
+  tipo: 'text' | 'email' | 'number' | 'date';
   valor: string;
   alCambiar: (valor: string) => void;
   requerido?: boolean;
@@ -81,6 +83,8 @@ export function Campo({
   max?: string;
   // id de un <datalist> con sugerencias para escribir.
   lista?: string;
+  placeholder?: string;
+  autoComplete?: string;
 }) {
   return (
     <Etiqueta etiqueta={etiqueta} ayuda={ayuda}>
@@ -92,6 +96,8 @@ export function Campo({
         min={tipo === 'number' ? 1 : min}
         max={max}
         list={lista}
+        placeholder={placeholder}
+        autoComplete={autoComplete}
         step={tipo === 'number' ? 1 : undefined}
         maxLength={maxLength}
         className={`${CLASE_ENTRADA} font-normal`}
