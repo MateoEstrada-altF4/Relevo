@@ -68,9 +68,15 @@ export async function crearUsuarioDePrueba(
 }
 
 // Borra las cuentas de prueba de una etiqueta, junto con el rastro de auditoría que dejaron
-// (la auditoría apunta a la cuenta con ON DELETE RESTRICT: sin borrarla primero, no se podría).
+// (la auditoría apunta a la cuenta con ON DELETE RESTRICT: sin borrarla primero, no se podría) y
+// las personas ligadas a ellas (POST /api/usuarios crea la de una cuenta Usuario; también con
+// RESTRICT). Una persona ligada con préstamos no se borra: esa prueba debe limpiarlos antes.
 export async function borrarUsuariosDePrueba(bd: ConsultaBd, etiqueta: string): Promise<void> {
   const patron = `prueba-${etiqueta}-%@relevo.test`;
+  await bd.query(
+    `delete from persona where usuario_id in (select id from usuario where email like $1)`,
+    [patron],
+  );
   await bd.query(
     `delete from auditoria where usuario_id in (select id from usuario where email like $1)`,
     [patron],

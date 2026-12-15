@@ -1,4 +1,5 @@
 import { hashearPassword } from './auth/contrasenas.ts';
+import { rellenarPersonasDeUsuarios } from './auth/usuarios.ts';
 import type { Rol } from './auth/usuarios.ts';
 import type { ConsultaBd } from './bd.ts';
 
@@ -17,7 +18,8 @@ export function correosDeLaSemilla(dominio: string = DOMINIO_POR_DEFECTO): strin
   return CUENTAS.map(({ rol }) => `${rol}@${dominio}`);
 }
 
-// Crea (o actualiza, si ya existen) las tres cuentas de desarrollo. Se puede repetir
+// Crea (o actualiza, si ya existen) las tres cuentas de desarrollo, y la persona de la cuenta
+// Usuario. Se puede repetir
 // sin duplicar nada. El dominio ".test" está reservado: esos correos nunca existen de verdad.
 // Cada cuenta lleva su propia contraseña: compartirla entre roles es un mal hábito, aunque
 // sea de prueba, así que se rechaza.
@@ -45,5 +47,9 @@ export async function sembrarUsuarios(
       [nombre, `${rol}@${dominio}`, await hashearPassword(passwords[rol]), rol],
     );
   }
+  // La cuenta Usuario necesita su persona para pedir equipos y ver sus préstamos (ver crearUsuario).
+  // Se vincula aquí porque la semilla inserta la cuenta directo, sin pasar por crearUsuario, y solo
+  // la de ella: no toca cuentas ajenas.
+  await rellenarPersonasDeUsuarios(bd, correosDeLaSemilla(dominio));
   return CUENTAS.length;
 }

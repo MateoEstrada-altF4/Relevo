@@ -31,8 +31,32 @@ describe('semilla de cuentas de desarrollo', () => {
   });
 
   after(async () => {
+    await pool.query(
+      'delete from persona where usuario_id in (select id from usuario where email like $1)',
+      [`%@${DOMINIO}`],
+    );
     await pool.query('delete from usuario where email like $1', [`%@${DOMINIO}`]);
     await pool.end();
+  });
+
+  test('la cuenta Usuario queda con su persona, una sola, y solo ella', async () => {
+    await sembrarUsuarios(pool, { passwords: PASSWORDS, dominio: DOMINIO });
+    await sembrarUsuarios(pool, { passwords: PASSWORDS, dominio: DOMINIO });
+    const { rows } = await pool.query(
+      `select r.nombre as rol, count(p.id)::int as personas
+         from usuario u join rol r on r.id = u.rol_id
+         left join persona p on p.usuario_id = u.id
+        where u.email like $1 group by r.nombre order by r.nombre`,
+      [`%@${DOMINIO}`],
+    );
+    assert.deepEqual(
+      rows.map((f) => [f.rol, f.personas]),
+      [
+        ['administrador', 0],
+        ['encargado', 0],
+        ['usuario', 1],
+      ],
+    );
   });
 
   test('crea una cuenta por rol y devuelve 3', async () => {
