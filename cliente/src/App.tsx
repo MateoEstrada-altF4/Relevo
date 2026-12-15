@@ -9,8 +9,9 @@ import Auditoria from './Auditoria.tsx';
 import Avisos from './Avisos.tsx';
 import Cuentas from './Cuentas.tsx';
 import { ProveedorAvisos } from './AvisosContexto.tsx';
-import Equipos from './Equipos.tsx';
-import Inventario from './Inventario.tsx';
+import Revision from './Revision.tsx';
+import SeccionEquipos from './SeccionEquipos.tsx';
+import SeccionInventario from './SeccionInventario.tsx';
 import Login from './Login.tsx';
 import { inicioDe, SECCIONES } from './navegacion.ts';
 import type { RutaSeccion } from './navegacion.ts';
@@ -33,9 +34,10 @@ const CONTENIDO: Record<RutaSeccion, (usuario: UsuarioSesion) => ReactNode> = {
   '/auditoria': () => <Auditoria />,
   '/avisos': (usuario) => <Avisos usuario={usuario} />,
   '/cuentas': (usuario) => <Cuentas usuario={usuario} />,
-  '/equipos': () => <Equipos />,
-  '/inventario': () => <Inventario />,
+  '/equipos': () => <SeccionEquipos />,
+  '/inventario': () => <SeccionInventario />,
   '/prestamos': (usuario) => <SeccionPrestamos usuario={usuario} />,
+  '/revision': () => <Revision />,
 };
 
 // Sin sesión vigente, pantallaPara decide qué se ve (cargando, login o cambio de contraseña) SIN

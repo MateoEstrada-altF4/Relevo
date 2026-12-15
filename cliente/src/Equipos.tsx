@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { accionDe } from './acciones.ts';
 import Buscador from './components/Buscador.tsx';
 import AccionesMantenimiento from './components/AccionesMantenimiento.tsx';
@@ -121,7 +122,13 @@ export default function Equipos() {
                       <span className="w-8 font-display text-[32px] leading-none font-black text-rl-teal [font-stretch:66%]">
                         {dosCifras(equipo.numero)}
                       </span>
-                      <strong>{nombreDe(equipo)}</strong>
+                      <Link
+                        to={`/equipos/${equipo.id}`}
+                        aria-label={`Ficha de ${nombreDe(equipo)}`}
+                        className="hover:underline"
+                      >
+                        <strong>{nombreDe(equipo)}</strong>
+                      </Link>
                     </span>
                   </Celda>
                   <Celda>

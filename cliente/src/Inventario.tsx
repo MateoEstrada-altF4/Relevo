@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router';
 import AccionesMantenimiento from './components/AccionesMantenimiento.tsx';
 import { ErrorConReintento, Titulo } from './components/Controles.tsx';
 import Buscador from './components/Buscador.tsx';
@@ -78,6 +79,13 @@ export default function Inventario() {
                     tieneHistorial={equipo.tieneHistorial}
                   />
                   <div className="flex flex-wrap items-center justify-center gap-x-3.5">
+                    <Link
+                      to={`/inventario/${equipo.id}`}
+                      aria-label={`Ver la ficha de ${nombreDe(equipo)}`}
+                      className="inline-flex min-h-11 items-center px-1 text-[13.5px] font-semibold text-acento hover:underline"
+                    >
+                      Ficha
+                    </Link>
                     <AccionesMantenimiento
                       equipo={equipo}
                       alEnviar={enviarAMantenimiento}

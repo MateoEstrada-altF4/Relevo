@@ -11,7 +11,7 @@ export type Respuesta<T> =
   { ok: true; datos: T } | { ok: false; error: string; estado: number; cuerpo?: unknown };
 
 interface Opciones {
-  metodo?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  metodo?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   cuerpo?: unknown;
   signal?: AbortSignal;
 }
