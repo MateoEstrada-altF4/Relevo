@@ -155,7 +155,8 @@ export async function crearEntorno(etiqueta: string) {
   }
 
   // Borra lo que crearon las pruebas, en el orden que piden las llaves foráneas.
-  async function cerrar(): Promise<void> {
+  // `alTerminar` corre al final, con la base todavía abierta (por ejemplo, para borrar corridas de revisión).
+  async function cerrar(alTerminar?: () => Promise<void>): Promise<void> {
     servidor.close();
     const personas = `select id from persona where nombre like '${prefijoPersona}%'`;
     const equipos = `select id from equipo where numero_serie like '${prefijoSerie}%'`;
@@ -166,6 +167,7 @@ export async function crearEntorno(etiqueta: string) {
     await pool.query(`delete from equipo where numero_serie like '${prefijoSerie}%'`);
     await pool.query(`delete from persona where nombre like '${prefijoPersona}%'`);
     await borrarUsuariosDePrueba(pool, etiqueta);
+    await alTerminar?.();
     await pool.end();
   }
 

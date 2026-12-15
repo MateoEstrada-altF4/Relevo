@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import type { PaginaSolicitudes, Solicitud } from '../../src/solicitudes/datos.ts';
 import { EstadoEquipo } from '../../src/equipos/modelo.ts';
 import { asertarEstado, fijarEstado } from '../ayudas.ts';
 import { crearEntorno, dia } from '../ayudasSolicitudes.ts';
@@ -43,7 +44,7 @@ describe('solicitudes: rutas con la base real', () => {
       const equipoId = await e.crearEquipo();
       const r = await pedirEquipo(ana, equipoId);
       assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
-      const solicitud = (r.cuerpo as { solicitud: Record<string, any> }).solicitud;
+      const solicitud = (r.cuerpo as { solicitud: Solicitud }).solicitud;
       assert.equal(solicitud.tipo, 'equipo');
       assert.equal(solicitud.estado, 'en_revision');
       assert.equal(solicitud.persona.id, ana.personaId);
@@ -129,7 +130,7 @@ describe('solicitudes: rutas con la base real', () => {
         motivo: 'Falta terminar el proyecto',
       });
       assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
-      const solicitud = (r.cuerpo as { solicitud: Record<string, any> }).solicitud;
+      const solicitud = (r.cuerpo as { solicitud: Solicitud }).solicitud;
       assert.equal(solicitud.tipo, 'mas_tiempo');
       assert.equal(solicitud.equipo.id, prestamo.equipoId);
       assert.deepEqual(solicitud.prestamo, { id: prestamo.id, fechaPrevista: dia(3) });
@@ -236,7 +237,8 @@ describe('solicitudes: rutas con la base real', () => {
         200,
       );
 
-      const todas = (await e.pedir(cuenta, 'GET', '/api/solicitudes')).cuerpo as any;
+      const todas = (await e.pedir(cuenta, 'GET', '/api/solicitudes'))
+        .cuerpo as unknown as PaginaSolicitudes;
       assert.equal(todas.total, 3);
       assert.deepEqual(todas.conteos, { enRevision: 1, aprobadas: 1, rechazadas: 1 });
       // Primero lo que espera respuesta.
@@ -246,12 +248,14 @@ describe('solicitudes: rutas con la base real', () => {
         ['aprobada', 1],
         ['rechazada', 1],
       ] as const) {
-        const r = (await e.pedir(cuenta, 'GET', `/api/solicitudes?estado=${estado}`)).cuerpo as any;
+        const r = (await e.pedir(cuenta, 'GET', `/api/solicitudes?estado=${estado}`))
+          .cuerpo as unknown as PaginaSolicitudes;
         assert.equal(r.total, cuantas, estado);
         assert.ok(r.solicitudes.every((s: { estado: string }) => s.estado === estado));
       }
       // La página que pasa del final devuelve la última.
-      const lejos = (await e.pedir(cuenta, 'GET', '/api/solicitudes?pagina=99')).cuerpo as any;
+      const lejos = (await e.pedir(cuenta, 'GET', '/api/solicitudes?pagina=99'))
+        .cuerpo as unknown as PaginaSolicitudes;
       assert.equal(lejos.pagina, 1);
       assert.equal(lejos.paginas, 1);
     });
@@ -272,7 +276,7 @@ describe('solicitudes: rutas con la base real', () => {
         respuesta: 'Recógelo en bodega',
       });
       assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
-      const cuerpo = r.cuerpo as { solicitud: Record<string, any>; prestamoId: number };
+      const cuerpo = r.cuerpo as { solicitud: Solicitud; prestamoId: number };
       assert.equal(cuerpo.solicitud.estado, 'aprobada');
       assert.equal(cuerpo.solicitud.respuesta, 'Recógelo en bodega');
       assert.ok(cuerpo.solicitud.respondidaEn);
@@ -385,9 +389,9 @@ describe('solicitudes: rutas con la base real', () => {
       const id = idDe(creada);
       const r = await e.pedir(encargado, 'POST', `/api/solicitudes/${id}/aprobar`, {});
       assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
-      const cuerpo = r.cuerpo as { solicitud: Record<string, any>; prestamoId: unknown };
+      const cuerpo = r.cuerpo as { solicitud: Solicitud; prestamoId: unknown };
       assert.equal(cuerpo.solicitud.estado, 'aprobada');
-      assert.equal(cuerpo.solicitud.prestamo.fechaPrevista, dia(10));
+      assert.equal(cuerpo.solicitud.prestamo?.fechaPrevista, dia(10));
       assert.equal(cuerpo.prestamoId, null);
 
       const { rows } = await e.pool.query(
@@ -474,7 +478,7 @@ describe('solicitudes: rutas con la base real', () => {
         respuesta: '  Está reservado  ',
       });
       assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
-      const solicitud = (r.cuerpo as { solicitud: Record<string, any> }).solicitud;
+      const solicitud = (r.cuerpo as { solicitud: Solicitud }).solicitud;
       assert.equal(solicitud.estado, 'rechazada');
       assert.equal(solicitud.respuesta, 'Está reservado');
       assert.equal(await e.prestamosDelEquipo(equipoId), 0);
