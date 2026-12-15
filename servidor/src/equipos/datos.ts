@@ -1,6 +1,6 @@
 import type { ConsultaBd } from '../bd.ts';
 import { codigoDe, VIOLACION_CHECK, VIOLACION_LLAVE_FORANEA, VIOLACION_UNICA } from '../errores.ts';
-import type { EstadoEquipo } from './modelo.ts';
+import { EstadoEquipo } from './modelo.ts';
 import type { CambiosEquipo, DatosEquipoNuevo, FiltrosEquipos } from './validacion.ts';
 
 export interface Equipo {
@@ -276,9 +276,9 @@ export async function enviarAMantenimiento(bd: ConsultaBd, id: number): Promise<
   if (!equipo) return { problema: 'no-existe' };
   if (rowCount === 0) {
     const problemas = {
-      prestado: 'prestado',
-      de_baja: 'de-baja',
-      en_mantenimiento: 'en-mantenimiento',
+      [EstadoEquipo.PRESTADO]: 'prestado',
+      [EstadoEquipo.DE_BAJA]: 'de-baja',
+      [EstadoEquipo.EN_MANTENIMIENTO]: 'en-mantenimiento',
     } as const;
     // "disponible" no puede llegar aquí con rowCount 0, salvo que cambiara entre las dos consultas:
     // se trata como el equipo que ya estaba en mantenimiento.
@@ -351,7 +351,7 @@ export async function registrarMantenimiento(
   if (!equipo) return { problema: 'no-existe' };
   const mantenimientoId = rows[0]?.id;
   if (mantenimientoId === null || mantenimientoId === undefined) {
-    return { problema: equipo.estado === 'de_baja' ? 'de-baja' : 'prestado' };
+    return { problema: equipo.estado === EstadoEquipo.DE_BAJA ? 'de-baja' : 'prestado' };
   }
   return { equipo, mantenimiento: { id: mantenimientoId, ...datos } };
 }
@@ -445,7 +445,7 @@ export async function darDeBajaEquipo(
   const equipo = await buscarEquipo(bd, id);
   if (rowCount === 0) {
     if (!equipo) return { problema: 'no-existe' };
-    return { problema: equipo.estado === 'de_baja' ? 'de-baja' : 'prestado' };
+    return { problema: equipo.estado === EstadoEquipo.DE_BAJA ? 'de-baja' : 'prestado' };
   }
   if (!equipo) return { problema: 'no-existe' };
   return { equipo };

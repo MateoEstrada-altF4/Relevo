@@ -2,17 +2,15 @@
 // validación, la capa de datos y las rutas: cada valor se escribe una sola vez, así que un
 // límite que cambia, cambia en un solo lugar.
 
-// Un objeto `as const` hace el papel del enum que se propuso en la revisión: da nombres
-// (EstadoEquipo.DISPONIBLE) y el tipo con la unión de los valores. No se usa `enum` porque
-// el proyecto compila con `erasableSyntaxOnly` y Node ejecuta los .ts quitando solo los tipos;
-// un `enum` genera código y ahí falla.
-export const EstadoEquipo = {
-  DISPONIBLE: 'disponible',
-  PRESTADO: 'prestado',
-  EN_MANTENIMIENTO: 'en_mantenimiento',
-  DE_BAJA: 'de_baja',
-} as const;
-export type EstadoEquipo = (typeof EstadoEquipo)[keyof typeof EstadoEquipo];
+// Los estados que puede tener un equipo. Con un `enum` los nombres (EstadoEquipo.DISPONIBLE) son
+// el único camino: un texto suelto como 'disponible' ya no compila donde se espera un estado.
+// El valor de cada miembro es el texto que guarda la columna `estado`.
+export enum EstadoEquipo {
+  DISPONIBLE = 'disponible',
+  PRESTADO = 'prestado',
+  EN_MANTENIMIENTO = 'en_mantenimiento',
+  DE_BAJA = 'de_baja',
+}
 export const ESTADOS_EQUIPO = Object.values(EstadoEquipo);
 
 export const LARGO_MAX_TIPO = 30;

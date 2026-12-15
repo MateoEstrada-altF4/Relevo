@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import type { ConsultaBd } from '../../src/bd.ts';
 import { crearEquipo } from '../../src/equipos/datos.ts';
-import type { EstadoEquipo } from '../../src/equipos/modelo.ts';
+import { EstadoEquipo } from '../../src/equipos/modelo.ts';
 
 // El reintento del número automático, con una base falsa: así el choque entre dos altas
 // simultáneas ocurre siempre, no solo cuando las dos peticiones coinciden por casualidad.
@@ -12,7 +12,7 @@ const FILA_EQUIPO = {
   tipo: 'laptop',
   numero: 13,
   numero_serie: null,
-  estado: 'disponible' satisfies EstadoEquipo,
+  estado: EstadoEquipo.DISPONIBLE,
   ultimo_mantenimiento: null,
   proximo_mantenimiento: null,
   frecuencia_mantenimiento_meses: null,

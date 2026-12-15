@@ -4,6 +4,7 @@ import type pg from 'pg';
 import { crearPool } from '../../src/bd.ts';
 import type { ConsultaBd } from '../../src/bd.ts';
 import { debeRevisar } from '../../src/revision/reloj.ts';
+import { EstadoEquipo } from '../../src/equipos/modelo.ts';
 import { revisar } from '../../src/revision/revisar.ts';
 import type { ResultadoRevision } from '../../src/revision/revisar.ts';
 import { borrarUsuariosDePrueba, crearUsuarioDePrueba } from '../ayudas.ts';
@@ -120,9 +121,12 @@ describe('revisar', () => {
     const futuro = await datos.nuevoEquipo({ proximo: await datos.dia(30) });
     const enServicio = await datos.nuevoEquipo({
       proximo: await datos.dia(-2),
-      estado: 'en_mantenimiento',
+      estado: EstadoEquipo.EN_MANTENIMIENTO,
     });
-    const deBaja = await datos.nuevoEquipo({ proximo: await datos.dia(-2), estado: 'de_baja' });
+    const deBaja = await datos.nuevoEquipo({
+      proximo: await datos.dia(-2),
+      estado: EstadoEquipo.DE_BAJA,
+    });
 
     await correr();
 
@@ -135,7 +139,10 @@ describe('revisar', () => {
   });
 
   test('un equipo prestado con el mantenimiento vencido sí avisa', async () => {
-    const equipoId = await datos.nuevoEquipo({ proximo: await datos.dia(-2), estado: 'prestado' });
+    const equipoId = await datos.nuevoEquipo({
+      proximo: await datos.dia(-2),
+      estado: EstadoEquipo.PRESTADO,
+    });
 
     await correr();
 

@@ -1,5 +1,6 @@
 import type { ConsultaBd } from '../bd.ts';
 import { codigoDe, VIOLACION_CHECK, VIOLACION_LLAVE_FORANEA, VIOLACION_UNICA } from '../errores.ts';
+import { EstadoEquipo } from '../equipos/modelo.ts';
 import { TAMANO_PAGINA } from './modelo.ts';
 import type {
   ConsultaPrestamos,
@@ -301,7 +302,11 @@ async function diagnosticar(
   );
   const equipo = rows[0];
   if (!equipo) return { problema: 'no-existe' };
-  if (equipo.estado === 'disponible' && equipo.ultima && equipo.ultima > datos.fechaSalida) {
+  if (
+    equipo.estado === EstadoEquipo.DISPONIBLE &&
+    equipo.ultima &&
+    equipo.ultima > datos.fechaSalida
+  ) {
     return { problema: 'devuelto-despues', fecha: equipo.ultima };
   }
   if (equipo.prestamo_id !== null) {
