@@ -66,3 +66,29 @@ export function textoMantenimiento(ultimo: string | null, proximo: string | null
   if (ultimo) return `últ. ${fechaCorta(ultimo, false)} · sin próximo`;
   return 'sin mantenimiento programado';
 }
+
+const DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const MESES_LARGOS = [
+  'enero',
+  'febrero',
+  'marzo',
+  'abril',
+  'mayo',
+  'junio',
+  'julio',
+  'agosto',
+  'septiembre',
+  'octubre',
+  'noviembre',
+  'diciembre',
+];
+
+// "2026-11-13" → "viernes 13 de noviembre" (o "13 de noviembre" sin el día de la semana). El día de
+// la semana se calcula en UTC sobre la fecha de día: con la hora local, un navegador al oeste de
+// Greenwich diría "jueves".
+export function fechaLarga(fecha: string, conDiaDeSemana = true): string {
+  const [anio, mes, dia] = fecha.split('-').map(Number);
+  const texto = `${dia} de ${MESES_LARGOS[mes - 1]}`;
+  if (!conDiaDeSemana) return texto;
+  return `${DIAS_SEMANA[new Date(Date.UTC(anio, mes - 1, dia)).getUTCDay()]} ${texto}`;
+}
