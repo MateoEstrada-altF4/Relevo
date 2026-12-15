@@ -496,3 +496,18 @@ export async function devolverPrestamo(
   if (!cerrado) return { problema: 'devuelto' };
   return { prestamo };
 }
+
+// Todos los préstamos de un equipo, del más reciente al más antiguo: «quién lo ha tenido» (la
+// ficha del equipo). null si el equipo no existe; una lista vacía si nunca se ha prestado.
+export async function listarPrestamosDeEquipo(
+  bd: ConsultaBd,
+  equipoId: number,
+): Promise<Prestamo[] | null> {
+  const { rows: equipo } = await bd.query(`select 1 from equipo where id = $1`, [equipoId]);
+  if (equipo.length === 0) return null;
+  const { rows } = await bd.query<FilaPrestamo>(
+    `${SELECT_PRESTAMO} where p.equipo_id = $1 order by p.fecha_salida desc, p.id desc`,
+    [equipoId],
+  );
+  return rows.map(aPrestamo);
+}
