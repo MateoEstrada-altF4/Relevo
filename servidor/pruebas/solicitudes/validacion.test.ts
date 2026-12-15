@@ -42,6 +42,10 @@ describe('validación de solicitudes', () => {
   test('mas_tiempo: no pide fecha inicial y trae el préstamo', () => {
     const cuerpo = { tipo: 'mas_tiempo', prestamoId: 9, fechaHasta: '2026-12-30', motivo: 'Más' };
     assert.deepEqual(validarSolicitudNueva(cuerpo, HOY), { datos: cuerpo });
+    // Una fecha absurda es 400, no un fallo de la base (0000-01-01 la rechaza PostgreSQL).
+    assert.deepEqual(validarSolicitudNueva({ ...cuerpo, fechaHasta: '0000-01-01' }, HOY), {
+      error: 'La fecha nueva no puede ser anterior a hoy',
+    });
     assert.deepEqual(validarSolicitudNueva({ ...cuerpo, prestamoId: 0 }, HOY), {
       error: 'Elige un préstamo',
     });

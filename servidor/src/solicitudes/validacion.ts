@@ -21,6 +21,7 @@ const MENSAJE_MOTIVO = 'Escribe para qué lo necesitas';
 const MENSAJE_MOTIVO_LARGO = `El motivo no puede pasar de ${LARGO_MAX_TEXTO} caracteres`;
 const MENSAJE_RESPUESTA = 'Escribe la razón del rechazo';
 const MENSAJE_RESPUESTA_LARGA = `La respuesta no puede pasar de ${LARGO_MAX_TEXTO} caracteres`;
+const MENSAJE_RESPUESTA_TEXTO = 'La respuesta debe ser un texto';
 const MENSAJE_ESTADO = `El estado debe ser ${ESTADOS_SOLICITUD.join(', ')}`;
 const MENSAJE_PAGINA = 'La página debe ser un número entero desde 1';
 const MENSAJE_FECHA = 'Las fechas deben ser AAAA-MM-DD';
@@ -64,7 +65,13 @@ function esquemaSolicitudNueva(hoyUtc: string) {
       z.object({
         tipo: z.literal('mas_tiempo'),
         prestamoId: idPositivo(MENSAJE_PRESTAMO),
-        fechaHasta: fecha,
+        // Con una cota: una fecha como 0000-01-01 es válida para zod pero PostgreSQL la rechaza, y
+        // eso saldría como un 503. Un préstamo abierto nunca vence antes de ayer sin estar vencido,
+        // y alargarlo exige una fecha posterior, así que pedir una anterior a hoy no tiene sentido.
+        fechaHasta: fecha.refine(
+          (dia) => dia >= masAntigua,
+          'La fecha nueva no puede ser anterior a hoy',
+        ),
         motivo,
       }),
     ],
@@ -76,7 +83,7 @@ function esquemaSolicitudNueva(hoyUtc: string) {
 // que quien pidió sepa por qué. Recortada; vacía o solo espacios cuenta como ausente.
 const esquemaAprobacion = z.object({
   respuesta: z
-    .string({ error: MENSAJE_RESPUESTA_LARGA })
+    .string({ error: MENSAJE_RESPUESTA_TEXTO })
     .trim()
     .max(LARGO_MAX_TEXTO, MENSAJE_RESPUESTA_LARGA)
     .nullable()
