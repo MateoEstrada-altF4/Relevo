@@ -39,7 +39,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'node --env-file-if-exists=../.env src/index.ts',
+      command: 'node --experimental-transform-types --env-file-if-exists=../.env src/index.ts',
       cwd: '../servidor',
       // Sin la revisión automática: ningún aviso nace solo mientras las pruebas los provocan.
       env: { PUERTO: String(PUERTO_SERVIDOR), REVISION_AUTOMATICA: 'no' },

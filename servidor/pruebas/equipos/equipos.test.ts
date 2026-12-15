@@ -7,7 +7,14 @@ import type pg from 'pg';
 import type { Rol } from '../../src/auth/usuarios.ts';
 import { crearApp } from '../../src/app.ts';
 import { crearPool } from '../../src/bd.ts';
-import { borrarUsuariosDePrueba, crearUsuarioDePrueba } from '../ayudas.ts';
+import { EstadoEquipo } from '../../src/equipos/modelo.ts';
+import {
+  borrarUsuariosDePrueba,
+  crearUsuarioDePrueba,
+  asertarEstado,
+  fijarEstado,
+  TIPO_DE_PRUEBA,
+} from '../ayudas.ts';
 
 const ETIQUETA = 'equipos';
 const LIMITE_ALTO = { maximo: 1000, ventanaMs: 60_000 };
@@ -20,7 +27,7 @@ interface CuerpoEquipo {
     tipo: string;
     numero: number;
     numeroSerie: string | null;
-    estado: string;
+    estado: EstadoEquipo;
     ultimoMantenimiento: string | null;
     proximoMantenimiento: string | null;
     frecuenciaMantenimientoMeses: number | null;
@@ -29,7 +36,13 @@ interface CuerpoEquipo {
     tieneHistorial: boolean;
     con: string | null;
   };
-  equipos?: { id: number; tipo: string; estado: string; prestamos: number; con: string | null }[];
+  equipos?: {
+    id: number;
+    tipo: string;
+    estado: EstadoEquipo;
+    prestamos: number;
+    con: string | null;
+  }[];
   tipos?: string[];
   error?: string;
   codigo?: string;
@@ -99,7 +112,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
   // Crea un equipo como administrador y devuelve su id.
   async function crear(datos: Record<string, unknown> = {}): Promise<number> {
     const r = await pedir('POST', '/api/equipos', cookies.administrador, {
-      tipo: 'laptop',
+      tipo: TIPO_DE_PRUEBA,
       numeroSerie: serieNueva(),
       ...datos,
     });
@@ -127,8 +140,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
                case when $4::boolean then null else $3::int end)`,
       [equipoId, persona.rows[0].id, admin.rows[0].id, abierto],
     );
-    if (abierto)
-      await pool.query(`update equipo set estado = 'prestado' where id = $1`, [equipoId]);
+    if (abierto) await fijarEstado(pool, equipoId, EstadoEquipo.PRESTADO);
     return nombre;
   }
 
@@ -162,7 +174,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
       assert.equal((await pedir('GET', `/api/equipos/${id}`, cookies.encargado)).estado, 200);
       assert.equal((await pedir('GET', '/api/equipos/tipos', cookies.encargado)).estado, 200);
 
-      const nuevo = { tipo: 'laptop', numeroSerie: serieNueva() };
+      const nuevo = { tipo: TIPO_DE_PRUEBA, numeroSerie: serieNueva() };
       assert.equal((await pedir('POST', '/api/equipos', cookies.encargado, nuevo)).estado, 403);
       assert.equal(
         (await pedir('PATCH', `/api/equipos/${id}`, cookies.encargado, { numero: 9 })).estado,
@@ -176,7 +188,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
 
       // Nada de eso cambió el equipo.
       const { rows } = await pool.query(`select estado from equipo where id = $1`, [id]);
-      assert.equal(rows[0].estado, 'disponible');
+      asertarEstado(rows[0].estado, EstadoEquipo.DISPONIBLE);
     });
 
     test('un administrador con contraseña temporal pendiente recibe 403', async () => {
@@ -251,7 +263,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
     });
 
     test('la lista filtra por tipo y por estado, y rechaza filtros inválidos', async () => {
-      const laptop = await crear({ tipo: 'laptop' });
+      const laptop = await crear({ tipo: TIPO_DE_PRUEBA });
       const monitor = await crear({ tipo: 'monitor' });
 
       const porTipo = await pedir('GET', '/api/equipos?tipo=monitor', cookies.administrador);
@@ -259,7 +271,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
       assert.ok(!porTipo.cuerpo?.equipos?.some((e) => e.id === laptop));
 
       const porEstado = await pedir('GET', '/api/equipos?estado=de_baja', cookies.administrador);
-      assert.ok(porEstado.cuerpo?.equipos?.every((e) => e.estado === 'de_baja'));
+      assert.ok(porEstado.cuerpo?.equipos?.every((e) => e.estado === EstadoEquipo.DE_BAJA));
 
       assert.equal(
         (await pedir('GET', '/api/equipos?estado=roto', cookies.administrador)).estado,
@@ -282,7 +294,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
     test('crea con todos los datos y devuelve las fechas como texto AAAA-MM-DD', async () => {
       const serie = serieNueva();
       const r = await pedir('POST', '/api/equipos', cookies.administrador, {
-        tipo: 'laptop',
+        tipo: TIPO_DE_PRUEBA,
         numero: 9001,
         numeroSerie: serie,
         frecuenciaMantenimientoMeses: 6,
@@ -294,10 +306,10 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
         { ...r.cuerpo?.equipo, id: 0 },
         {
           id: 0,
-          tipo: 'laptop',
+          tipo: TIPO_DE_PRUEBA,
           numero: 9001,
           numeroSerie: serie,
-          estado: 'disponible',
+          estado: EstadoEquipo.DISPONIBLE,
           ultimoMantenimiento: '2026-01-15',
           proximoMantenimiento: '2026-07-15',
           frecuenciaMantenimientoMeses: 6,
@@ -333,9 +345,9 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
     });
 
     test('el mismo número en el mismo tipo da 409; en otro tipo se permite', async () => {
-      await crear({ tipo: 'laptop', numero: 9200 });
+      await crear({ tipo: TIPO_DE_PRUEBA, numero: 9200 });
       const repetido = await pedir('POST', '/api/equipos', cookies.administrador, {
-        tipo: 'laptop',
+        tipo: TIPO_DE_PRUEBA,
         numero: 9200,
         numeroSerie: serieNueva(),
       });
@@ -364,16 +376,16 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
         'sin tipo': { numero: 9300 },
         'tipo que no existe': { tipo: 'impresora' },
         'tipo de otro tipo de dato': { tipo: 5 },
-        'número cero': { tipo: 'laptop', numero: 0 },
-        'número con decimales': { tipo: 'laptop', numero: 1.5 },
-        'número como texto': { tipo: 'laptop', numero: '12' },
-        'serie vacía': { tipo: 'laptop', numeroSerie: '   ' },
-        'serie demasiado larga': { tipo: 'laptop', numeroSerie: 'x'.repeat(51) },
-        'frecuencia cero': { tipo: 'laptop', frecuenciaMantenimientoMeses: 0 },
-        'fecha con formato malo': { tipo: 'laptop', ultimoMantenimiento: '15/01/2026' },
-        'fecha que no existe': { tipo: 'laptop', ultimoMantenimiento: '2026-02-30' },
+        'número cero': { tipo: TIPO_DE_PRUEBA, numero: 0 },
+        'número con decimales': { tipo: TIPO_DE_PRUEBA, numero: 1.5 },
+        'número como texto': { tipo: TIPO_DE_PRUEBA, numero: '12' },
+        'serie vacía': { tipo: TIPO_DE_PRUEBA, numeroSerie: '   ' },
+        'serie demasiado larga': { tipo: TIPO_DE_PRUEBA, numeroSerie: 'x'.repeat(51) },
+        'frecuencia cero': { tipo: TIPO_DE_PRUEBA, frecuenciaMantenimientoMeses: 0 },
+        'fecha con formato malo': { tipo: TIPO_DE_PRUEBA, ultimoMantenimiento: '15/01/2026' },
+        'fecha que no existe': { tipo: TIPO_DE_PRUEBA, ultimoMantenimiento: '2026-02-30' },
         'próximo antes del último': {
-          tipo: 'laptop',
+          tipo: TIPO_DE_PRUEBA,
           ultimoMantenimiento: '2026-05-01',
           proximoMantenimiento: '2026-04-01',
         },
@@ -393,9 +405,9 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
     });
 
     test('el estado no se puede fijar desde fuera: nace disponible', async () => {
-      const id = await crear({ estado: 'de_baja' });
+      const id = await crear({ estado: EstadoEquipo.DE_BAJA });
       const r = await pedir('GET', `/api/equipos/${id}`, cookies.administrador);
-      assert.equal(r.cuerpo?.equipo?.estado, 'disponible');
+      asertarEstado(r.cuerpo?.equipo?.estado, EstadoEquipo.DISPONIBLE);
     });
   });
 
@@ -525,7 +537,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
         motivo: '  Pantalla rota sin reparación  ',
       });
       assert.equal(r.estado, 200);
-      assert.equal(r.cuerpo?.equipo?.estado, 'de_baja');
+      asertarEstado(r.cuerpo?.equipo?.estado, EstadoEquipo.DE_BAJA);
       assert.ok(r.cuerpo?.equipo?.dadoDeBajaEn);
 
       const { rows } = await pool.query(
@@ -549,7 +561,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
         assert.equal(r.estado, 400, JSON.stringify(cuerpo));
       }
       const { rows } = await pool.query(`select estado from equipo where id = $1`, [id]);
-      assert.equal(rows[0].estado, 'disponible');
+      asertarEstado(rows[0].estado, EstadoEquipo.DISPONIBLE);
     });
 
     test('un equipo ya de baja da 409 y no duplica la auditoría', async () => {
@@ -574,7 +586,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
       });
       assert.equal(r.estado, 409);
       const { rows } = await pool.query(`select estado from equipo where id = $1`, [id]);
-      assert.equal(rows[0].estado, 'prestado');
+      asertarEstado(rows[0].estado, EstadoEquipo.PRESTADO);
     });
 
     test('un equipo inexistente da 404', async () => {
@@ -598,19 +610,19 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
       });
       const r = await enviar(id, cookies.administrador);
       assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
-      assert.equal(r.cuerpo?.equipo?.estado, 'en_mantenimiento');
+      asertarEstado(r.cuerpo?.equipo?.estado, EstadoEquipo.EN_MANTENIMIENTO);
       assert.equal(r.cuerpo?.equipo?.ultimoMantenimiento, '2026-01-10');
       assert.equal(r.cuerpo?.equipo?.proximoMantenimiento, '2026-07-10');
-      assert.equal(await estadoDe(id), 'en_mantenimiento');
+      asertarEstado(await estadoDe(id), EstadoEquipo.EN_MANTENIMIENTO);
     });
 
     test('el encargado también puede; el usuario recibe 403 y sin sesión 401', async () => {
       const id = await crear();
       assert.equal((await enviar(id, cookies.usuario)).estado, 403);
       assert.equal((await enviar(id)).estado, 401);
-      assert.equal(await estadoDe(id), 'disponible');
+      asertarEstado(await estadoDe(id), EstadoEquipo.DISPONIBLE);
       assert.equal((await enviar(id, cookies.encargado)).estado, 200);
-      assert.equal(await estadoDe(id), 'en_mantenimiento');
+      asertarEstado(await estadoDe(id), EstadoEquipo.EN_MANTENIMIENTO);
     });
 
     test('un equipo prestado da 409 y sigue prestado', async () => {
@@ -622,7 +634,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
         r.cuerpo?.error,
         'El equipo tiene un préstamo abierto. Registra la devolución primero',
       );
-      assert.equal(await estadoDe(id), 'prestado');
+      asertarEstado(await estadoDe(id), EstadoEquipo.PRESTADO);
     });
 
     test('un equipo de baja da 409', async () => {
@@ -631,7 +643,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
       const r = await enviar(id, cookies.administrador);
       assert.equal(r.estado, 409);
       assert.equal(r.cuerpo?.error, 'El equipo está de baja y ya no se puede cambiar');
-      assert.equal(await estadoDe(id), 'de_baja');
+      asertarEstado(await estadoDe(id), EstadoEquipo.DE_BAJA);
     });
 
     test('un equipo que ya está en mantenimiento da 409', async () => {
@@ -655,7 +667,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
           enviar(id, cookies.encargado),
         ]);
         assert.deepEqual(resultados.map((r) => r.estado).sort(), [200, 409]);
-        assert.equal(await estadoDe(id), 'en_mantenimiento');
+        asertarEstado(await estadoDe(id), EstadoEquipo.EN_MANTENIMIENTO);
       }
     });
 
@@ -669,7 +681,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
         fechaPrevista: new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10),
       });
       assert.equal(r.estado, 409);
-      assert.equal(await estadoDe(id), 'en_mantenimiento');
+      asertarEstado(await estadoDe(id), EstadoEquipo.EN_MANTENIMIENTO);
       await pool.query(
         `delete from persona where nombre like 'Persona prueba equipos mantenimiento'`,
       );
@@ -690,7 +702,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
              from equipo where id = $1`,
           [id],
         )
-      ).rows[0] as { estado: string; ultimo: string | null; proximo: string | null };
+      ).rows[0] as { estado: EstadoEquipo; ultimo: string | null; proximo: string | null };
     const historial = async (id: number) =>
       (
         await pool.query(
@@ -721,12 +733,12 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
         cookies.encargado,
       );
       assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
-      assert.equal(r.cuerpo?.equipo?.estado, 'disponible');
+      asertarEstado(r.cuerpo?.equipo?.estado, EstadoEquipo.DISPONIBLE);
       assert.equal(r.cuerpo?.equipo?.ultimoMantenimiento, '2026-03-31');
       // 31 de marzo + 6 meses: septiembre no tiene 31, cae el 30.
       assert.equal(r.cuerpo?.equipo?.proximoMantenimiento, '2026-09-30');
       assert.deepEqual(await fila(id), {
-        estado: 'disponible',
+        estado: EstadoEquipo.DISPONIBLE,
         ultimo: '2026-03-31',
         proximo: '2026-09-30',
       });
@@ -746,7 +758,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
       );
       assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
       assert.deepEqual(await fila(id), {
-        estado: 'disponible',
+        estado: EstadoEquipo.DISPONIBLE,
         ultimo: '2026-02-01',
         proximo: '2027-02-01',
       });
@@ -763,7 +775,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
         cookies.encargado,
       );
       assert.deepEqual(await fila(conservado), {
-        estado: 'disponible',
+        estado: EstadoEquipo.DISPONIBLE,
         ultimo: '2026-03-31',
         proximo: '2026-07-10',
       });
@@ -774,7 +786,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
       });
       await registrar(vaciado, { fecha: '2026-08-01', descripcion: 'Revisión' }, cookies.encargado);
       assert.deepEqual(await fila(vaciado), {
-        estado: 'disponible',
+        estado: EstadoEquipo.DISPONIBLE,
         ultimo: '2026-08-01',
         proximo: null,
       });
@@ -793,7 +805,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
       );
       assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
       assert.deepEqual(await fila(id), {
-        estado: 'disponible',
+        estado: EstadoEquipo.DISPONIBLE,
         ultimo: '2026-05-01',
         proximo: '2026-11-01',
       });
@@ -853,7 +865,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
         assert.equal(r.cuerpo?.error, mensaje, JSON.stringify(cuerpo));
       }
       assert.deepEqual(await fila(id), {
-        estado: 'en_mantenimiento',
+        estado: EstadoEquipo.EN_MANTENIMIENTO,
         ultimo: '2026-01-10',
         proximo: null,
       });
@@ -883,7 +895,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
         a.cuerpo?.error,
         'El equipo tiene un préstamo abierto. Registra la devolución primero',
       );
-      assert.equal((await fila(prestado)).estado, 'prestado');
+      asertarEstado((await fila(prestado)).estado, EstadoEquipo.PRESTADO);
       assert.equal((await historial(prestado)).length, 0);
 
       const deBaja = await crear();
@@ -931,7 +943,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
         assert.equal((await historial(id)).length, 2);
         // Gane quien gane el bloqueo, el último es el más reciente y el próximo sale de él.
         assert.deepEqual(await fila(id), {
-          estado: 'disponible',
+          estado: EstadoEquipo.DISPONIBLE,
           ultimo: '2026-04-01',
           proximo: '2026-10-01',
         });

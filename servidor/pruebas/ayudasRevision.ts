@@ -2,9 +2,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { crearEquipo } from '../src/equipos/datos.ts';
-
-// El tipo de los equipos de estas pruebas.
-export const TIPO_DE_PRUEBA = 'laptop';
+import { EstadoEquipo } from '../src/equipos/modelo.ts';
+import { TIPO_DE_PRUEBA } from './ayudas.ts';
 
 // Estas pruebas NO usan el número automático (el mayor + 1): corren en paralelo con otros archivos
 // que también crean equipos, y si dos altas coinciden en el mismo número automático, a quien le toca
@@ -57,7 +56,7 @@ export async function crearAyudasRevision(pool: pg.Pool, usuarioId: number, pref
       proximo?: string;
       ultimo?: string;
       frecuencia?: number;
-      estado?: 'prestado' | 'en_mantenimiento' | 'de_baja';
+      estado?: Exclude<EstadoEquipo, EstadoEquipo.DISPONIBLE>;
     } = {},
   ): Promise<number> {
     // Si el número al azar ya existe (casi imposible), se prueba con otro.
@@ -66,13 +65,11 @@ export async function crearAyudasRevision(pool: pg.Pool, usuarioId: number, pref
     // mantenimiento y estado y fecha se fijan juntos en un solo update. Si no, durante un instante
     // sería un equipo disponible con el mantenimiento vencido, y la revisión de otro archivo de
     // prueba (que mira toda la base) le crearía un aviso que esta prueba no espera.
-    const conEstado = datos.estado !== undefined;
-    const proximoAlCrear = conEstado ? undefined : datos.proximo;
-    const ultimoAlCrear = conEstado ? undefined : datos.ultimo;
-    let resultado = await crearEquipoDePrueba(proximoAlCrear, ultimoAlCrear, datos.frecuencia);
+    const alCrear: { proximo?: string; ultimo?: string } = datos.estado ? {} : datos;
+    let resultado = await crearEquipoDePrueba(alCrear.proximo, alCrear.ultimo, datos.frecuencia);
     for (let intento = 0; intento < 5 && 'problema' in resultado; intento++) {
       if (resultado.problema !== 'numero') break;
-      resultado = await crearEquipoDePrueba(proximoAlCrear, ultimoAlCrear, datos.frecuencia);
+      resultado = await crearEquipoDePrueba(alCrear.proximo, alCrear.ultimo, datos.frecuencia);
     }
     assert.ok('equipo' in resultado, JSON.stringify(resultado));
     const id = resultado.equipo.id;
@@ -80,10 +77,10 @@ export async function crearAyudasRevision(pool: pg.Pool, usuarioId: number, pref
       await pool.query(
         `update equipo
             set estado = $2::text,
-                dado_de_baja_en = case when $2::text = 'de_baja' then now() end,
+                dado_de_baja_en = case when $2::text = $4::text then now() end,
                 proximo_mantenimiento = $3::date
           where id = $1`,
-        [id, datos.estado, datos.proximo],
+        [id, datos.estado, datos.proximo, EstadoEquipo.DE_BAJA],
       );
     }
     return id;

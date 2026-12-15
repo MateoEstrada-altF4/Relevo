@@ -12,5 +12,8 @@ export default function preparar() {
     throw new Error(`Define estas variables para correr las pruebas e2e: ${faltan.join(', ')}`);
   }
   const sembrar = fileURLToPath(new URL('../servidor/src/sembrar.ts', import.meta.url));
-  execFileSync(process.execPath, [sembrar], { stdio: 'inherit', env: process.env });
+  execFileSync(process.execPath, ['--experimental-transform-types', sembrar], {
+    stdio: 'inherit',
+    env: process.env,
+  });
 }

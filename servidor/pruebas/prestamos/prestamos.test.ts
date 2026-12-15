@@ -8,7 +8,14 @@ import type { Rol } from '../../src/auth/usuarios.ts';
 import { crearApp } from '../../src/app.ts';
 import { crearPool } from '../../src/bd.ts';
 import { sumarDias } from '../../src/prestamos/modelo.ts';
-import { borrarUsuariosDePrueba, crearUsuarioDePrueba } from '../ayudas.ts';
+import { EstadoEquipo } from '../../src/equipos/modelo.ts';
+import {
+  borrarUsuariosDePrueba,
+  crearUsuarioDePrueba,
+  asertarEstado,
+  fijarEstado,
+  TIPO_DE_PRUEBA,
+} from '../ayudas.ts';
 
 const ETIQUETA = 'prestamos';
 const LIMITE_ALTO = { maximo: 1000, ventanaMs: 60_000 };
@@ -109,13 +116,19 @@ describe('/api/prestamos con la base de datos real', () => {
   }
 
   // Un equipo de prueba en el estado pedido, con un número alto que no choca con los reales.
-  async function crearEquipo(estado = 'disponible'): Promise<number> {
+  async function crearEquipo(estado: EstadoEquipo = EstadoEquipo.DISPONIBLE): Promise<number> {
     const { rows } = await pool.query<{ id: number }>(
       `insert into equipo (tipo_equipo_id, numero, numero_serie, estado, dado_de_baja_en)
-       values ((select id from tipo_equipo where nombre = 'laptop'), $1, $2, $3::varchar,
-               case when $3::varchar = 'de_baja' then now() end)
+       values ((select id from tipo_equipo where nombre = $5), $1, $2, $3::varchar,
+               case when $3::varchar = $4 then now() end)
        returning id`,
-      [randomInt(100_000, 2_000_000_000), `${PREFIJO_SERIE}${randomUUID().slice(0, 8)}`, estado],
+      [
+        randomInt(100_000, 2_000_000_000),
+        `${PREFIJO_SERIE}${randomUUID().slice(0, 8)}`,
+        estado,
+        EstadoEquipo.DE_BAJA,
+        TIPO_DE_PRUEBA,
+      ],
     );
     return rows[0].id;
   }
@@ -140,8 +153,8 @@ describe('/api/prestamos con la base de datos real', () => {
     return rows[0].n;
   }
 
-  async function estadoDe(equipoId: number): Promise<string> {
-    const { rows } = await pool.query<{ estado: string }>(
+  async function estadoDe(equipoId: number): Promise<EstadoEquipo> {
+    const { rows } = await pool.query<{ estado: EstadoEquipo }>(
       `select estado from equipo where id = $1`,
       [equipoId],
     );
@@ -197,13 +210,13 @@ describe('/api/prestamos con la base de datos real', () => {
       assert.ok(prestamo);
       assert.equal(prestamo.persona, datos.persona);
       assert.equal(prestamo.equipo.id, equipoId);
-      assert.equal(prestamo.equipo.tipo, 'laptop');
+      assert.equal(prestamo.equipo.tipo, TIPO_DE_PRUEBA);
       assert.equal(prestamo.fechaSalida, datos.fechaSalida);
       assert.equal(prestamo.fechaPrevista, datos.fechaPrevista);
       assert.equal(prestamo.fechaDevolucion, null);
       assert.equal(prestamo.nota, 'Con cargador');
       assert.equal(prestamo.registradoPor, 'Cuenta de prueba');
-      assert.equal(await estadoDe(equipoId), 'prestado');
+      asertarEstado(await estadoDe(equipoId), EstadoEquipo.PRESTADO);
       assert.equal(await contar('persona', 'nombre = $1', [datos.persona]), 1);
     });
 
@@ -223,7 +236,11 @@ describe('/api/prestamos con la base de datos real', () => {
     });
 
     test('un equipo prestado, en mantenimiento o de baja da 409 y nada cambia', async () => {
-      for (const estado of ['prestado', 'en_mantenimiento', 'de_baja']) {
+      for (const estado of [
+        EstadoEquipo.PRESTADO,
+        EstadoEquipo.EN_MANTENIMIENTO,
+        EstadoEquipo.DE_BAJA,
+      ]) {
         const equipoId = await crearEquipo(estado);
         const datos = cuerpoPrestamo(equipoId);
         const r = await pedir('POST', '/api/prestamos', cookies.encargado, datos);
@@ -261,7 +278,7 @@ describe('/api/prestamos con la base de datos real', () => {
         [equipoId],
       );
       assert.equal(rows[0].n, 1);
-      assert.equal(await estadoDe(equipoId), 'prestado');
+      asertarEstado(await estadoDe(equipoId), EstadoEquipo.PRESTADO);
       // Solo existe la persona del ganador: los perdedores no dejaron a nadie creado.
       for (const datos of cuerpos) {
         const esperado = datos.persona === ganador.persona ? 1 : 0;
@@ -294,7 +311,7 @@ describe('/api/prestamos con la base de datos real', () => {
                 devolucion_registrada_por = registrado_por where id = $1`,
         [primero.cuerpo?.prestamo?.id, sumarDias(hoy(), -2)],
       );
-      await pool.query(`update equipo set estado = 'disponible' where id = $1`, [equipoId]);
+      await fijarEstado(pool, equipoId, EstadoEquipo.DISPONIBLE);
 
       const antes = await pedir(
         'POST',
@@ -307,7 +324,7 @@ describe('/api/prestamos con la base de datos real', () => {
         antes.cuerpo?.error ?? '',
         /^Este equipo se devolvió el .+: la salida no puede ser anterior$/,
       );
-      assert.equal(await estadoDe(equipoId), 'disponible');
+      asertarEstado(await estadoDe(equipoId), EstadoEquipo.DISPONIBLE);
 
       const mismoDia = await pedir(
         'POST',
@@ -552,7 +569,7 @@ describe('/api/prestamos con la base de datos real', () => {
       const r = await eliminar(prestamo.id, { motivo: '  Escogí el equipo equivocado  ' });
       assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
       assert.equal(await existe(prestamo.id), false);
-      assert.equal(await estadoDe(prestamo.equipo.id), 'disponible');
+      asertarEstado(await estadoDe(prestamo.equipo.id), EstadoEquipo.DISPONIBLE);
 
       const filas = await auditoriaDe(prestamo.equipo.id);
       assert.equal(filas.length, 1, JSON.stringify(filas));
@@ -571,13 +588,11 @@ describe('/api/prestamos con la base de datos real', () => {
 
     test('si el equipo pasó a mantenimiento, el préstamo se elimina y el equipo no cambia', async () => {
       const prestamo = await registrar();
-      await pool.query(`update equipo set estado = 'en_mantenimiento' where id = $1`, [
-        prestamo.equipo.id,
-      ]);
+      await fijarEstado(pool, prestamo.equipo.id, EstadoEquipo.EN_MANTENIMIENTO);
       const r = await eliminar(prestamo.id, { motivo: 'Error' });
       assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
       assert.equal(await existe(prestamo.id), false);
-      assert.equal(await estadoDe(prestamo.equipo.id), 'en_mantenimiento');
+      asertarEstado(await estadoDe(prestamo.equipo.id), EstadoEquipo.EN_MANTENIMIENTO);
     });
 
     test('el administrador también puede; el usuario recibe 403 y nada cambia', async () => {
@@ -595,7 +610,7 @@ describe('/api/prestamos con la base de datos real', () => {
         assert.ok(r.cuerpo?.error);
       }
       assert.equal(await existe(prestamo.id), true);
-      assert.equal(await estadoDe(prestamo.equipo.id), 'prestado');
+      asertarEstado(await estadoDe(prestamo.equipo.id), EstadoEquipo.PRESTADO);
       assert.deepEqual(await auditoriaDe(prestamo.equipo.id), []);
     });
 
@@ -694,7 +709,7 @@ describe('/api/prestamos con la base de datos real', () => {
         cuerpoPrestamo(prestamo.equipo.id),
       );
       assert.equal(otra.estado, 201, JSON.stringify(otra.cuerpo));
-      assert.equal(await estadoDe(prestamo.equipo.id), 'prestado');
+      asertarEstado(await estadoDe(prestamo.equipo.id), EstadoEquipo.PRESTADO);
     });
   });
 
@@ -727,7 +742,7 @@ describe('/api/prestamos con la base de datos real', () => {
       assert.equal(r.cuerpo?.prestamo?.fechaDevolucion, hoy());
       assert.equal(r.cuerpo?.prestamo?.observacionesDevolucion, 'Volvió con el cable');
       assert.equal(r.cuerpo?.prestamo?.devolucionRegistradaPor, prestamo.registradoPor);
-      assert.equal(await estadoDe(prestamo.equipo.id), 'disponible');
+      asertarEstado(await estadoDe(prestamo.equipo.id), EstadoEquipo.DISPONIBLE);
       const { rows } = await pool.query<{ n: number }>(
         `select count(*)::int as n from prestamo p join usuario u on u.id = p.devolucion_registrada_por
           where p.id = $1`,
@@ -786,7 +801,7 @@ describe('/api/prestamos con la base de datos real', () => {
         assert.ok(r.cuerpo?.error);
       }
       assert.equal(await abierto(prestamo.id), true);
-      assert.equal(await estadoDe(prestamo.equipo.id), 'prestado');
+      asertarEstado(await estadoDe(prestamo.equipo.id), EstadoEquipo.PRESTADO);
     });
 
     test('la fecha de mañana UTC (margen por la zona de quien registra) se acepta', async () => {
@@ -821,18 +836,16 @@ describe('/api/prestamos con la base de datos real', () => {
           devolver(prestamo.id, { fechaDevolucion: hoy() }),
         ]);
         assert.deepEqual(resultados.map((r) => r.estado).sort(), [200, 409]);
-        assert.equal(await estadoDe(prestamo.equipo.id), 'disponible');
+        asertarEstado(await estadoDe(prestamo.equipo.id), EstadoEquipo.DISPONIBLE);
       }
     });
 
     test('si el equipo pasó a mantenimiento, el préstamo se cierra y el equipo no cambia', async () => {
       const prestamo = await registrar();
-      await pool.query(`update equipo set estado = 'en_mantenimiento' where id = $1`, [
-        prestamo.equipo.id,
-      ]);
+      await fijarEstado(pool, prestamo.equipo.id, EstadoEquipo.EN_MANTENIMIENTO);
       const r = await devolver(prestamo.id, { fechaDevolucion: hoy() });
       assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
-      assert.equal(await estadoDe(prestamo.equipo.id), 'en_mantenimiento');
+      asertarEstado(await estadoDe(prestamo.equipo.id), EstadoEquipo.EN_MANTENIMIENTO);
     });
 
     test('un préstamo abierto trae las columnas de devolución en null', async () => {
@@ -1036,7 +1049,7 @@ describe('/api/prestamos con la base de datos real', () => {
       );
       assert.equal(registro.estado, 201, JSON.stringify(registro.cuerpo));
       const id = registro.cuerpo?.prestamo?.id as number;
-      assert.equal(await estadoDe(equipoId), 'prestado');
+      asertarEstado(await estadoDe(equipoId), EstadoEquipo.PRESTADO);
       assert.deepEqual(await lista('activos'), [id]);
       assert.deepEqual(await lista('devueltos'), []);
 
@@ -1058,7 +1071,7 @@ describe('/api/prestamos con la base de datos real', () => {
       assert.deepEqual(await lista('activos'), []);
       assert.deepEqual(await lista('vencidos'), []);
       assert.deepEqual(await lista('devueltos'), [id]);
-      assert.equal(await estadoDe(equipoId), 'disponible');
+      asertarEstado(await estadoDe(equipoId), EstadoEquipo.DISPONIBLE);
 
       // 4. Ya devuelto: no se puede devolver, corregir ni eliminar.
       assert.equal(
