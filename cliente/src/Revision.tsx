@@ -29,6 +29,9 @@ export default function Revision() {
   const { carga, recargar, guardar, ejecutarAhora } = useRevision(pagina);
   const [ejecutando, setEjecutando] = useState(false);
   const [resultado, setResultado] = useState<{ mensaje: string; error: boolean } | null>(null);
+  // Se levanta aquí porque Programacion se vuelve a montar (key) cuando el servidor devuelve la
+  // configuración guardada, y así se muestran los valores canónicos sin perder el aviso.
+  const [guardado, setGuardado] = useState(false);
 
   async function ejecutar() {
     setEjecutando(true);
@@ -80,8 +83,18 @@ export default function Revision() {
       {carga.estado === 'listo' && (
         <>
           <div className="flex flex-wrap items-start gap-5.5">
-            <UltimaEjecucion ejecucion={carga.datos.ejecuciones.ejecuciones[0] ?? null} />
-            <Programacion configuracion={carga.datos.configuracion} alGuardar={guardar} />
+            <UltimaEjecucion ejecucion={carga.datos.ultima} />
+            <Programacion
+              key={carga.datos.configuracion.actualizadoEn}
+              configuracion={carga.datos.configuracion}
+              guardado={guardado}
+              alEditar={() => setGuardado(false)}
+              alGuardar={async (hora, zona) => {
+                const error = await guardar(hora, zona);
+                setGuardado(error === null);
+                return error;
+              }}
+            />
           </div>
 
           <section className="flex flex-col gap-3.5">
@@ -197,15 +210,18 @@ function UltimaEjecucion({ ejecucion }: { ejecucion: Ejecucion | null }) {
 // El cuadro «Programación»: hora y zona horaria, con su próxima ejecución.
 function Programacion({
   configuracion,
+  guardado,
+  alEditar,
   alGuardar,
 }: {
   configuracion: ConfiguracionRevision;
+  guardado: boolean;
+  alEditar: () => void;
   alGuardar: (hora: string, zona: string) => Promise<string | null>;
 }) {
   const [hora, setHora] = useState(configuracion.hora);
   const [zona, setZona] = useState(configuracion.zonaHoraria);
   const [error, setError] = useState<string | null>(null);
-  const [guardado, setGuardado] = useState(false);
   const [guardando, setGuardando] = useState(false);
 
   const problema = problemaDeProgramacion(hora, zona);
@@ -213,7 +229,7 @@ function Programacion({
 
   async function enviar(evento: React.FormEvent) {
     evento.preventDefault();
-    setGuardado(false);
+    alEditar();
     if (problema !== null) {
       setError(problema);
       return;
@@ -222,8 +238,7 @@ function Programacion({
     setGuardando(true);
     const resultado = await alGuardar(hora, zona.trim());
     setGuardando(false);
-    if (resultado === null) setGuardado(true);
-    else setError(resultado);
+    if (resultado !== null) setError(resultado);
   }
 
   return (
@@ -241,7 +256,7 @@ function Programacion({
           valor={hora}
           alCambiar={(valor) => {
             setHora(valor);
-            setGuardado(false);
+            alEditar();
           }}
           placeholder="06:00"
           maxLength={5}
@@ -254,7 +269,7 @@ function Programacion({
           valor={zona}
           alCambiar={(valor) => {
             setZona(valor);
-            setGuardado(false);
+            alEditar();
           }}
           maxLength={50}
           autoComplete="off"

@@ -30,21 +30,41 @@ export default function FichaEquipo({
   const parametros = useParams();
   const id = Number(parametros.id);
   const valido = Number.isInteger(id) && id > 0 && String(id) === parametros.id;
-  const { carga, recargar, enviarAMantenimiento, registrarMantenimiento } = useFichaEquipo(
-    valido ? id : 0,
+  // Con un id que no es un número posible no se pide nada al servidor. El `key` hace que al pasar
+  // de un equipo a otro la ficha empiece de cero (con «cargando»), sin mostrar el anterior.
+  return valido ? (
+    <FichaCargada key={id} id={id} volverA={volverA} etiquetaVolver={etiquetaVolver} />
+  ) : (
+    <NoEncontrado volverA={volverA} etiquetaVolver={etiquetaVolver} />
   );
+}
+
+function NoEncontrado({ volverA, etiquetaVolver }: { volverA: string; etiquetaVolver: string }) {
+  return (
+    <>
+      <header className="flex flex-col gap-1">
+        <EnlaceVolver a={volverA} texto={etiquetaVolver} />
+        <Titulo>Equipo no encontrado</Titulo>
+      </header>
+      <p className="m-0 text-rl-suave">Ese equipo no existe. Vuelve a la lista y elige otro.</p>
+    </>
+  );
+}
+
+function FichaCargada({
+  id,
+  volverA,
+  etiquetaVolver,
+}: {
+  id: number;
+  volverA: string;
+  etiquetaVolver: string;
+}) {
+  const { carga, recargar, enviarAMantenimiento, registrarMantenimiento } = useFichaEquipo(id);
   const volver = <EnlaceVolver a={volverA} texto={etiquetaVolver} />;
 
-  if (!valido || (carga.estado === 'error' && carga.mensaje === 'El equipo no existe')) {
-    return (
-      <>
-        <header className="flex flex-col gap-1">
-          {volver}
-          <Titulo>Equipo no encontrado</Titulo>
-        </header>
-        <p className="m-0 text-rl-suave">Ese equipo no existe. Vuelve a la lista y elige otro.</p>
-      </>
-    );
+  if (carga.estado === 'error' && carga.mensaje === 'El equipo no existe') {
+    return <NoEncontrado volverA={volverA} etiquetaVolver={etiquetaVolver} />;
   }
   if (carga.estado === 'cargando') {
     return (
