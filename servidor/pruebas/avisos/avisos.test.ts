@@ -6,6 +6,7 @@ import type pg from 'pg';
 import type { Rol } from '../../src/auth/usuarios.ts';
 import { crearApp } from '../../src/app.ts';
 import { crearPool } from '../../src/bd.ts';
+import { EstadoEquipo } from '../../src/equipos/modelo.ts';
 import { revisar } from '../../src/revision/revisar.ts';
 import { borrarUsuariosDePrueba, crearUsuarioDePrueba } from '../ayudas.ts';
 import { borrarCorridasDePrueba, crearAyudasRevision, TIPO_DE_PRUEBA } from '../ayudasRevision.ts';
@@ -259,11 +260,14 @@ describe('/api/avisos con la base de datos real', () => {
       const deBaja = await datos.nuevoEquipo({ proximo: await datos.dia(-2) });
       await correr();
 
-      await pool.query(`update equipo set estado = 'en_mantenimiento' where id = $1`, [enServicio]);
-      await pool.query(
-        `update equipo set estado = 'de_baja', dado_de_baja_en = now() where id = $1`,
-        [deBaja],
-      );
+      await pool.query(`update equipo set estado = $2 where id = $1`, [
+        enServicio,
+        EstadoEquipo.EN_MANTENIMIENTO,
+      ]);
+      await pool.query(`update equipo set estado = $2, dado_de_baja_en = now() where id = $1`, [
+        deBaja,
+        EstadoEquipo.DE_BAJA,
+      ]);
 
       assert.equal((await enLista(enServicio)).length, 0);
       assert.equal((await enLista(deBaja)).length, 0);

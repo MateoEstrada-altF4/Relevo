@@ -88,9 +88,13 @@ describe('operaciones distintas a la vez sobre lo mismo, con la base real', () =
   async function crearEquipo(): Promise<number> {
     const { rows } = await pool.query<{ id: number }>(
       `insert into equipo (tipo_equipo_id, numero, numero_serie, estado)
-       values ((select id from tipo_equipo where nombre = 'laptop'), $1, $2, 'disponible')
+       values ((select id from tipo_equipo where nombre = 'laptop'), $1, $2, $3)
        returning id`,
-      [randomInt(100_000, 2_000_000_000), `${PREFIJO_SERIE}${randomUUID().slice(0, 8)}`],
+      [
+        randomInt(100_000, 2_000_000_000),
+        `${PREFIJO_SERIE}${randomUUID().slice(0, 8)}`,
+        EstadoEquipo.DISPONIBLE,
+      ],
     );
     return rows[0].id;
   }

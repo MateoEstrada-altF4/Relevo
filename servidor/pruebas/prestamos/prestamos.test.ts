@@ -114,9 +114,14 @@ describe('/api/prestamos con la base de datos real', () => {
     const { rows } = await pool.query<{ id: number }>(
       `insert into equipo (tipo_equipo_id, numero, numero_serie, estado, dado_de_baja_en)
        values ((select id from tipo_equipo where nombre = 'laptop'), $1, $2, $3::varchar,
-               case when $3::varchar = 'de_baja' then now() end)
+               case when $3::varchar = $4 then now() end)
        returning id`,
-      [randomInt(100_000, 2_000_000_000), `${PREFIJO_SERIE}${randomUUID().slice(0, 8)}`, estado],
+      [
+        randomInt(100_000, 2_000_000_000),
+        `${PREFIJO_SERIE}${randomUUID().slice(0, 8)}`,
+        estado,
+        EstadoEquipo.DE_BAJA,
+      ],
     );
     return rows[0].id;
   }
@@ -299,7 +304,10 @@ describe('/api/prestamos con la base de datos real', () => {
                 devolucion_registrada_por = registrado_por where id = $1`,
         [primero.cuerpo?.prestamo?.id, sumarDias(hoy(), -2)],
       );
-      await pool.query(`update equipo set estado = 'disponible' where id = $1`, [equipoId]);
+      await pool.query(`update equipo set estado = $2 where id = $1`, [
+        equipoId,
+        EstadoEquipo.DISPONIBLE,
+      ]);
 
       const antes = await pedir(
         'POST',
@@ -576,8 +584,9 @@ describe('/api/prestamos con la base de datos real', () => {
 
     test('si el equipo pasó a mantenimiento, el préstamo se elimina y el equipo no cambia', async () => {
       const prestamo = await registrar();
-      await pool.query(`update equipo set estado = 'en_mantenimiento' where id = $1`, [
+      await pool.query(`update equipo set estado = $2 where id = $1`, [
         prestamo.equipo.id,
+        EstadoEquipo.EN_MANTENIMIENTO,
       ]);
       const r = await eliminar(prestamo.id, { motivo: 'Error' });
       assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
@@ -832,8 +841,9 @@ describe('/api/prestamos con la base de datos real', () => {
 
     test('si el equipo pasó a mantenimiento, el préstamo se cierra y el equipo no cambia', async () => {
       const prestamo = await registrar();
-      await pool.query(`update equipo set estado = 'en_mantenimiento' where id = $1`, [
+      await pool.query(`update equipo set estado = $2 where id = $1`, [
         prestamo.equipo.id,
+        EstadoEquipo.EN_MANTENIMIENTO,
       ]);
       const r = await devolver(prestamo.id, { fechaDevolucion: hoy() });
       assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));

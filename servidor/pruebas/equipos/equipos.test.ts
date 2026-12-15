@@ -135,7 +135,10 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
       [equipoId, persona.rows[0].id, admin.rows[0].id, abierto],
     );
     if (abierto)
-      await pool.query(`update equipo set estado = 'prestado' where id = $1`, [equipoId]);
+      await pool.query(`update equipo set estado = $2 where id = $1`, [
+        equipoId,
+        EstadoEquipo.PRESTADO,
+      ]);
     return nombre;
   }
 
@@ -266,7 +269,7 @@ describe('/api/equipos (inventario) con la base de datos real', () => {
       assert.ok(!porTipo.cuerpo?.equipos?.some((e) => e.id === laptop));
 
       const porEstado = await pedir('GET', '/api/equipos?estado=de_baja', cookies.administrador);
-      assert.ok(porEstado.cuerpo?.equipos?.every((e) => e.estado === 'de_baja'));
+      assert.ok(porEstado.cuerpo?.equipos?.every((e) => e.estado === EstadoEquipo.DE_BAJA));
 
       assert.equal(
         (await pedir('GET', '/api/equipos?estado=roto', cookies.administrador)).estado,
