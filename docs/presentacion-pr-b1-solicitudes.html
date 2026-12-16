@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PR B1 (#44): backend de solicitudes</title>
+    <style>
+      :root {
+        --fondo: #0f172a;
+        --panel: #1e293b;
+        --texto: #e2e8f0;
+        --suave: #94a3b8;
+        --acento: #38bdf8;
+        --ok: #4ade80;
+        --alerta: #fbbf24;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--fondo);
+        color: var(--texto);
+        font:
+          18px/1.5 system-ui,
+          sans-serif;
+      }
+      section {
+        display: none;
+        min-height: 100vh;
+        padding: 48px 8vw 80px;
+      }
+      section.activa {
+        display: block;
+      }
+      h1 {
+        font-size: 2.2em;
+        margin: 0 0 8px;
+      }
+      h2 {
+        color: var(--acento);
+        margin: 0 0 20px;
+      }
+      p,
+      li {
+        max-width: 70ch;
+      }
+      code,
+      pre {
+        font-family: ui-monospace, Consolas, monospace;
+        background: var(--panel);
+        border-radius: 6px;
+      }
+      code {
+        padding: 1px 6px;
+        color: var(--ok);
+      }
+      pre {
+        padding: 16px;
+        overflow: auto;
+        font-size: 0.8em;
+        line-height: 1.45;
+      }
+      table {
+        border-collapse: collapse;
+        font-size: 0.85em;
+        margin: 12px 0;
+      }
+      th,
+      td {
+        border: 1px solid #334155;
+        padding: 6px 12px;
+        text-align: left;
+      }
+      th {
+        background: var(--panel);
+      }
+      .porque {
+        border-left: 4px solid var(--alerta);
+        background: var(--panel);
+        padding: 10px 16px;
+        margin: 16px 0;
+        max-width: 70ch;
+      }
+      .porque b {
+        color: var(--alerta);
+      }
+      .pie {
+        position: fixed;
+        bottom: 12px;
+        right: 20px;
+        color: var(--suave);
+        font-size: 0.8em;
+      }
+    </style>
+  </head>
+  <body>
+    <section class="activa">
+      <h1>Solicitudes: el backend (PR B1, Issue #44)</h1>
+      <p>
+        Hasta hoy, el rol <b>Usuario</b> no podía hacer nada en la API. Este PR le da exactamente lo
+        suyo: pedir un equipo, pedir más tiempo y ver sus cosas. Y le da al encargado la bandeja
+        para aprobar o rechazar.
+      </p>
+      <p>Solo servidor y pruebas. Las pantallas llegan en el PR B2 (#45).</p>
+      <div class="porque">
+        <b>Cómo leer esto:</b> cada diapositiva explica qué se cambió, por qué y qué pasaría sin
+        ello. Usa las flechas del teclado.
+      </div>
+    </section>
+
+    <section>
+      <h2>1. Qué faltaba y qué se añadió</h2>
+      <table>
+        <tr>
+          <th>Ruta</th>
+          <th>Quién</th>
+          <th>Para qué</th>
+        </tr>
+        <tr>
+          <td><code>POST /api/solicitudes</code></td>
+          <td>usuario</td>
+          <td>pedir un equipo o más tiempo</td>
+        </tr>
+        <tr>
+          <td><code>GET /api/solicitudes</code></td>
+          <td>los tres</td>
+          <td>el usuario ve las suyas; el staff, todas</td>
+        </tr>
+        <tr>
+          <td><code>POST /:id/aprobar</code>, <code>/rechazar</code></td>
+          <td>encargado, admin</td>
+          <td>responder</td>
+        </tr>
+        <tr>
+          <td><code>GET /api/mis-prestamos</code>, <code>/mis-avisos</code></td>
+          <td>usuario</td>
+          <td>sus préstamos y avisos</td>
+        </tr>
+        <tr>
+          <td><code>GET /api/equipos/disponibles</code></td>
+          <td>cualquier sesión</td>
+          <td>qué se puede pedir</td>
+        </tr>
+      </table>
+      <p>
+        Archivos nuevos en <code>servidor/src/solicitudes/</code>, con el mismo corte que
+        <code>prestamos/</code>: <code>modelo</code> (constantes), <code>validacion</code> (zod),
+        <code>datos</code> (SQL), <code>rutas</code>, más <code>lecturaUsuario</code> para lo que ve
+        el usuario.
+      </p>
+    </section>
+
+    <section>
+      <h2>2. Pedir: la persona sale de la cuenta, nunca del cuerpo</h2>
+      <p>
+        El servidor busca la fila de <code>persona</code> cuyo <code>usuario_id</code> es el de la
+        sesión. Si el cuerpo trae <code>personaId</code>, se ignora.
+      </p>
+      <div class="porque">
+        <b>Sin esto:</b> cualquiera con <code>curl</code> pediría equipos a nombre de otra persona.
+        Ocultar un botón en la pantalla no protege nada.
+      </div>
+      <ul>
+        <li>
+          <b>equipo:</b> solo si está disponible. Pedir <u>no aparta</u> nada: el equipo sigue libre
+          hasta que alguien apruebe.
+        </li>
+        <li>
+          <b>mas_tiempo:</b> solo sobre un préstamo <u>propio y abierto</u>, con fecha posterior al
+          vencimiento. El préstamo de otra persona responde 404, igual que uno que no existe: no se
+          revela que existe.
+        </li>
+        <li>
+          Duplicados: los índices únicos de la base los impiden; la ruta los traduce a
+          <code>409 SOLICITUD_DUPLICADA</code>.
+        </li>
+        <li>
+          Cada tipo es <b>una sola sentencia</b> <code>insert … select … where</code>: no hay un
+          «revisar y luego insertar» donde otra petición se cuele.
+        </li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>3. Aprobar un equipo: todo o nada en una sentencia</h2>
+      <p>
+        <code>ConsultaBd</code> no ofrece transacciones, pero PostgreSQL ejecuta cada sentencia (con
+        todas sus partes <code>with</code>) de forma atómica. Es el mismo método de
+        <code>registrarPrestamo</code>.
+      </p>
+      <pre>
+sol  → la solicitud, solo si sigue en_revision        (for update)
+eq   → el equipo pasa a «prestado» SI estaba disponible,
+       fecha_hasta &gt; salida y sin devolución posterior
+pre  → crea el préstamo (sale max(fecha_desde, hoy), vence fecha_hasta,
+       nota = motivo, registrado_por = quien aprueba)
+apr  → marca la solicitud aprobada   (cuelga de eq)
+aud  → fila aprobar_solicitud en auditoria</pre>
+      <div class="porque">
+        <b>La clave:</b> <code>apr</code>, <code>pre</code> y <code>aud</code> cuelgan de
+        <code>eq</code>. Si el equipo no se pudo prestar, <code>eq</code> no devuelve filas y nada
+        más ocurre: la solicitud sigue en revisión. Nunca queda «aprobada» sin préstamo.
+      </div>
+      <p>
+        Si no se puede, responde <b>409 con el motivo</b> (no 500):
+        <code>EQUIPO_NO_DISPONIBLE</code>, <code>FECHAS_VENCIDAS</code> (violaría
+        <code>prestamo_fechas_ck</code>) o <code>DEVUELTO_DESPUES</code>. El encargado lo ve y puede
+        rechazar explicando.
+      </p>
+    </section>
+
+    <section>
+      <h2>4. Aprobar más tiempo, y el orden de los bloqueos</h2>
+      <p>
+        Mueve <code>fecha_prevista</code> del préstamo a la fecha pedida y deja dos filas en
+        auditoría: <code>corregir_fecha</code> (antes y después, igual que
+        <code>corregirPrestamo</code>) y <code>aprobar_solicitud</code>.
+      </p>
+      <div class="porque">
+        <b>Un fallo real que las pruebas encontraron:</b> eliminar un préstamo bloquea el préstamo y
+        luego borra sus solicitudes en cascada. Si aprobar bloqueaba primero la solicitud y luego el
+        préstamo, las dos operaciones se esperaban entre sí (deadlock, 503). Ahora aprobar bloquea
+        el préstamo <u>primero</u>: mismo orden, sin espera circular.
+      </div>
+      <p>
+        Si el préstamo ya se devolvió, 409 <code>PRESTAMO_DEVUELTO</code>; si el vencimiento ya pasó
+        de lo pedido, 409 <code>FECHA_NO_POSTERIOR</code>.
+      </p>
+    </section>
+
+    <section>
+      <h2>5. Dos respuestas a la vez: gana una</h2>
+      <p>
+        Toda respuesta lleva <code>where estado = 'en_revision'</code>. Bajo
+        <code>READ COMMITTED</code>, la segunda sentencia espera el bloqueo de la fila; cuando la
+        primera termina, vuelve a evaluar la condición, ya no se cumple y no cambia nada: 409
+        <code>YA_RESPONDIDA</code>.
+      </p>
+      <table>
+        <tr>
+          <th>Carrera probada (6 rondas cada una)</th>
+          <th>Resultado esperado</th>
+        </tr>
+        <tr>
+          <td>aprobar vs rechazar</td>
+          <td>uno 200, otro 409; la base coincide con el ganador</td>
+        </tr>
+        <tr>
+          <td>aprobar dos veces</td>
+          <td>un solo préstamo, una sola auditoría</td>
+        </tr>
+        <tr>
+          <td>dos solicitudes del mismo equipo</td>
+          <td>solo una crea el préstamo; la otra sigue en revisión</td>
+        </tr>
+        <tr>
+          <td>aprobar vs registro manual</td>
+          <td>un solo préstamo, sin 5xx</td>
+        </tr>
+        <tr>
+          <td>más tiempo vs devolución / corrección</td>
+          <td>no se alarga un devuelto; la auditoría encadena</td>
+        </tr>
+        <tr>
+          <td>pedir vs devolver; aprobar vs eliminar préstamo</td>
+          <td>sin 5xx ni deadlock</td>
+        </tr>
+        <tr>
+          <td>dos POST iguales</td>
+          <td>201 y 409</td>
+        </tr>
+      </table>
+    </section>
+
+    <section>
+      <h2>6. Permisos: el servidor decide, la pantalla solo oculta</h2>
+      <table>
+        <tr>
+          <th>Ruta</th>
+          <th>usuario</th>
+          <th>encargado</th>
+          <th>admin</th>
+        </tr>
+        <tr>
+          <td>POST /api/solicitudes</td>
+          <td>sí</td>
+          <td>403</td>
+          <td>403</td>
+        </tr>
+        <tr>
+          <td>GET /api/solicitudes</td>
+          <td>solo las suyas</td>
+          <td>todas</td>
+          <td>todas</td>
+        </tr>
+        <tr>
+          <td>aprobar / rechazar</td>
+          <td>403</td>
+          <td>sí</td>
+          <td>sí</td>
+        </tr>
+        <tr>
+          <td>mis-prestamos / mis-avisos</td>
+          <td>sí</td>
+          <td>403</td>
+          <td>403</td>
+        </tr>
+        <tr>
+          <td>equipos/disponibles</td>
+          <td>sí</td>
+          <td>sí</td>
+          <td>sí</td>
+        </tr>
+        <tr>
+          <td>resto del inventario</td>
+          <td>403</td>
+          <td>según antes</td>
+          <td>según antes</td>
+        </tr>
+      </table>
+      <ul>
+        <li>
+          «Solo las suyas» va <b>en la consulta SQL</b> (<code>pe.usuario_id = …</code>), no en lo
+          que mande el cliente.
+        </li>
+        <li>
+          <code>/disponibles</code> se registra <b>antes</b> de <code>/:id</code>; si no,
+          «disponibles» se tomaría por un id. Solo expone <code>id</code>, <code>tipo</code>,
+          <code>numero</code>.
+        </li>
+        <li>
+          La matriz <code>permisos/matriz.test.ts</code> falla si hay una ruta sin anotar: las 7
+          nuevas están en ella, con un mínimo nuevo, «usuario».
+        </li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>7. Verificación (salidas reales)</h2>
+      <pre>
+npm run tipos            → 0 errores
+npx eslint .             → sin salida
+npm run formato:revisar  → All matched files use Prettier code style!
+npm test (servidor)      → tests 349 / pass 349 / fail 0   (3 corridas seguidas)
+npm test (cliente)       → tests 79  / pass 79  / fail 0</pre>
+      <p>
+        Recorrido con <code>curl</code> contra mi propio servidor (puerto 3200, base
+        <code>relevo_b1</code>, sin tocar 3000 ni 5433): pedir → 403 al usuario que intenta aprobar
+        → el encargado aprueba y nace el préstamo → segunda aprobación 409
+        <code>YA_RESPONDIDA</code> → <code>mis-prestamos</code> lo muestra → el inventario sigue
+        cerrado al usuario (403).
+      </p>
+      <p>
+        Pruebas nuevas: <code>pruebas/solicitudes/</code> (rutas con 400/401/403/404/409, lecturas,
+        validación, recorrido completo) y <code>pruebas/concurrencia/solicitudes.test.ts</code>. Un
+        revisor independiente leyó el diff: encontró un 503 por fechas absurdas (corregido) y el
+        deadlock de la diapositiva 4.
+      </p>
+    </section>
+
+    <section>
+      <h2>8. Dudas abiertas y lo que sigue</h2>
+      <ul>
+        <li>
+          <b>Decisión de producto:</b> <code>mis-prestamos</code> ya NO muestra <code>nota</code> ni
+          <code>observacionesDevolucion</code>, texto libre que escribe el personal. ¿Se quedan?
+        </li>
+        <li>
+          <b>Dependencia del PR A:</b> hasta que <code>crearUsuario</code> cree la persona, una
+          cuenta nueva recibe <code>409 SIN_PERSONA</code> al pedir.
+        </li>
+        <li>
+          «Hoy» es UTC al validar y aprobar, y la zona de <code>configuracion</code> en las lecturas
+          del usuario: es la convención que ya tenían préstamos y avisos.
+        </li>
+        <li>
+          Merge con el PR A: choques triviales en el manual (sección 16) y en la matriz
+          (<code>puedeEntrar</code>).
+        </li>
+        <li>
+          Cambié una prueba existente (<code>prestamos.test.ts</code>, conteos globales): ahora
+          reintenta, porque mis pruebas en paralelo la hacían fallar.
+        </li>
+        <li>
+          <b>Siguiente:</b> PR B2 (#45), las pantallas del usuario y la bandeja del encargado.
+        </li>
+      </ul>
+    </section>
+
+    <div class="pie"><span id="n">1</span> / <span id="total"></span> · ← →</div>
+    <script>
+      const diapositivas = [...document.querySelectorAll('section')];
+      let actual = 0;
+      document.getElementById('total').textContent = diapositivas.length;
+      function ir(i) {
+        actual = Math.max(0, Math.min(diapositivas.length - 1, i));
+        diapositivas.forEach((s, k) => s.classList.toggle('activa', k === actual));
+        document.getElementById('n').textContent = actual + 1;
+      }
+      document.addEventListener('keydown', (e) => {
+        if (['ArrowRight', 'PageDown', ' '].includes(e.key)) ir(actual + 1);
+        if (['ArrowLeft', 'PageUp'].includes(e.key)) ir(actual - 1);
+      });
+      document.addEventListener('click', (e) => ir(actual + (e.clientX > innerWidth / 2 ? 1 : -1)));
+    </script>
+  </body>
+</html>
