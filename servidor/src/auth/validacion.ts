@@ -94,3 +94,25 @@ export function validarCambioPassword(
 ): Lectura<{ passwordActual: string; passwordNueva: string }> {
   return leer(esquemaCambioPassword, cuerpo);
 }
+
+// Cambiar una cuenta (PATCH /api/usuarios/:id): el rol y/o si está activa. Al menos uno de los dos.
+const MENSAJE_ROL = `El rol debe ser uno de: ${ROLES.join(', ')}`;
+const MENSAJE_ACTIVO = 'El estado de la cuenta debe ser verdadero o falso';
+
+const esquemaCambioCuenta = z
+  .object({
+    rol: z.enum(ROLES, { error: MENSAJE_ROL }).optional(),
+    activo: z.boolean({ error: MENSAJE_ACTIVO }).optional(),
+  })
+  .refine((cambios) => cambios.rol !== undefined || cambios.activo !== undefined, {
+    message: 'No hay nada que cambiar',
+  });
+
+export interface CambiosCuenta {
+  rol?: Rol;
+  activo?: boolean;
+}
+
+export function validarCambioCuenta(cuerpo: unknown): Lectura<CambiosCuenta> {
+  return leer(esquemaCambioCuenta, cuerpo);
+}

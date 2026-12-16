@@ -44,7 +44,9 @@ const RUTAS: RutaDeLaApi[] = [
     minimo: 'sesion',
     conPasswordTemporal: true,
   },
+  { metodo: 'GET', ruta: '/api/usuarios', minimo: 'administrador' },
   { metodo: 'POST', ruta: '/api/usuarios', minimo: 'administrador' },
+  { metodo: 'PATCH', ruta: '/api/usuarios/:id', minimo: 'administrador' },
   { metodo: 'GET', ruta: '/api/auditoria', minimo: 'administrador' },
   { metodo: 'GET', ruta: '/api/avisos', minimo: 'staff' },
   // Aquí solo se comprueba que a los demás se les cierra la puerta (la revisión correría de verdad

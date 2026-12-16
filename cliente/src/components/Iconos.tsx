@@ -14,6 +14,12 @@ const TRAZOS = {
       <path d="M9 11h6M9 15h6M9 7h3" />
     </>
   ),
+  personas: (
+    <>
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.8a3.5 3.5 0 010 6.4M18 14.3c2.2.7 3.5 2.6 3.5 5.7" />
+    </>
+  ),
   mas: <path d="M12 5v14M5 12h14" />,
   lapiz: <path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" />,
   lupa: (

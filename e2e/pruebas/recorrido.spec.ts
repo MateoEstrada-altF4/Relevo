@@ -88,6 +88,12 @@ test('el recorrido completo: crear, consultar, corregir, eliminar con motivo y d
   await expect(filaEliminacion).toContainText('Préstamo eliminado');
   await expect(filaEliminacion).toContainText(persona);
 
+  // 6b. CUENTAS. El administrador también ve quién entra a Relevo, con su rol.
+  await page.getByRole('link', { name: 'Cuentas' }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'encargado@relevo.test' })).toContainText(
+    'Encargado',
+  );
+
   // 7. PERMISOS. Quien solo es «usuario» no tiene Préstamos ni Equipos, ni por la dirección.
   const contextoUsuario = await browser.newContext();
   const usuario = await contextoUsuario.newPage();

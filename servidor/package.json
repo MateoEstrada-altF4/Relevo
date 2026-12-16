@@ -8,7 +8,8 @@
     "start": "node --experimental-transform-types --env-file-if-exists=../.env src/index.ts",
     "test": "node --experimental-transform-types --env-file-if-exists=../.env --test \"pruebas/**/*.test.ts\"",
     "tipos": "tsc",
-    "semilla": "node --experimental-transform-types --env-file-if-exists=../.env src/sembrar.ts"
+    "semilla": "node --experimental-transform-types --env-file-if-exists=../.env src/sembrar.ts",
+    "personas": "node --experimental-transform-types --env-file-if-exists=../.env src/rellenarPersonas.ts"
   },
   "dependencies": {
     "cookie-parser": "^1.4.7",
