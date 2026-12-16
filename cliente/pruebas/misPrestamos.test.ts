@@ -32,8 +32,6 @@ function prestamo(cambios: Partial<MiPrestamo> & { id: number }): MiPrestamo {
     fechaPrevista: '2026-11-13',
     fechaDevolucion: null,
     diasDeRetraso: 0,
-    nota: null,
-    observacionesDevolucion: null,
     conSolicitudPendiente: false,
     ...cambios,
   };

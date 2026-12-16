@@ -14,8 +14,6 @@ export interface MiPrestamo {
   fechaPrevista: string;
   fechaDevolucion: string | null;
   diasDeRetraso: number;
-  nota: string | null;
-  observacionesDevolucion: string | null;
   // Ya pidió más tiempo y espera respuesta: no se ofrece pedirlo otra vez.
   conSolicitudPendiente: boolean;
 }

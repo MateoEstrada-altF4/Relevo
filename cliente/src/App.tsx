@@ -24,8 +24,7 @@ import { useSesion } from './useSesion.ts';
 import type { Rol, Sesion, UsuarioSesion } from './useSesion.ts';
 
 // Sin sesión la pantalla es neutra; con sesión toma el color de su rol (ver App.css):
-// administrador azul, encargado celeste y usuario verde (el acento de la barra y los botones del
-// usuario es el azul de su boceto; ver App.css).
+// administrador índigo, encargado celeste y usuario azul (el de sus bocetos).
 function temaDe(sesion: Sesion): 'neutro' | Rol {
   return sesion.estado === 'activa' ? sesion.usuario.rol : 'neutro';
 }

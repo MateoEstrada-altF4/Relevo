@@ -11,7 +11,7 @@
  *   sin sesión     → neutro (gris azulado)
  *   administrador  → índigo (azul violáceo)
  *   encargado      → celeste
- *   usuario        → verde
+ *   usuario        → verde de fondo, con el acento azul de sus bocetos
  */
 @theme inline {
   --color-tema-50: var(--tema-50);

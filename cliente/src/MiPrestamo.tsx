@@ -92,9 +92,6 @@ function Contenido({ prestamo, usuario }: { prestamo: MiPrestamo; usuario: Usuar
                   ? `Debías devolverlo el ${fechaLarga(prestamo.fechaPrevista)}. Llévalo al encargado lo antes posible: él registrará la devolución.`
                   : `Entrégalo al encargado a más tardar el ${fechaLarga(prestamo.fechaPrevista)}. Él registrará la devolución.`}
             </p>
-            {devuelto && prestamo.observacionesDevolucion && (
-              <p className="m-0 text-rl-suave">Observaciones: {prestamo.observacionesDevolucion}</p>
-            )}
             {!devuelto && prestamo.conSolicitudPendiente && (
               <p className="m-0 text-rl-suave">Ya pediste más tiempo: espera la respuesta.</p>
             )}
@@ -112,7 +109,6 @@ function Contenido({ prestamo, usuario }: { prestamo: MiPrestamo; usuario: Usuar
               Tú no registras la devolución. Solo el encargado puede hacerlo.
             </p>
           )}
-          {prestamo.nota && <p className="m-0 text-sm text-rl-suave">Nota: {prestamo.nota}</p>}
         </div>
       </div>
     </>
