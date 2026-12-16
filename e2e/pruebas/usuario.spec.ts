@@ -157,6 +157,9 @@ test('si falla la lectura de los préstamos, se avisa y «Reintentar» la vuelve
   );
   await iniciarSesion(page, 'usuario');
   await barra(page).getByRole('link', { name: 'Mis préstamos' }).click();
+  // «Mis equipos» (el inicio) también pide los préstamos y muestra este mismo aviso: sin esperar
+  // el título, se podría ver el aviso de la pantalla anterior y perder su botón a medio clic.
+  await expect(page.getByRole('heading', { level: 1, name: 'Mis préstamos' })).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('El servidor no está disponible');
 
   fallar = false;
