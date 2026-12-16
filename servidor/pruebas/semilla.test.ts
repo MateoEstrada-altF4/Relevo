@@ -4,6 +4,8 @@ import type pg from 'pg';
 import { verificarPassword } from '../src/auth/contrasenas.ts';
 import { crearPool } from '../src/bd.ts';
 import { sembrarUsuarios } from '../src/semilla.ts';
+import { crearEsquemaAislado } from './esquemaAislado.ts';
+import type { EsquemaAislado } from './esquemaAislado.ts';
 
 const DOMINIO = 'semilla-prueba.test';
 const PASSWORDS = {
@@ -31,6 +33,10 @@ describe('semilla de cuentas de desarrollo', () => {
   });
 
   after(async () => {
+    await pool.query(
+      'delete from persona where usuario_id in (select id from usuario where email like $1)',
+      [`%@${DOMINIO}`],
+    );
     await pool.query('delete from usuario where email like $1', [`%@${DOMINIO}`]);
     await pool.end();
   });
@@ -85,6 +91,39 @@ describe('semilla de cuentas de desarrollo', () => {
     assert.equal(
       await verificarPassword('Admin-cambiada-de-prueba-9', cuentas[0].password_hash),
       true,
+    );
+  });
+});
+
+// La persona de la cuenta Usuario se prueba en un esquema propio: se llama «Usuario de prueba»
+// como la de la semilla real que alguien puede tener en la base de desarrollo, y los nombres de
+// las personas son únicos.
+describe('semilla: la persona de la cuenta Usuario', () => {
+  let aislado: EsquemaAislado;
+
+  before(async () => {
+    aislado = await crearEsquemaAislado();
+  });
+  after(async () => {
+    await aislado.borrar();
+  });
+
+  test('queda con su persona, una sola, y solo ella; repetir la semilla no la duplica', async () => {
+    await sembrarUsuarios(aislado.pool, { passwords: PASSWORDS, dominio: DOMINIO });
+    await sembrarUsuarios(aislado.pool, { passwords: PASSWORDS, dominio: DOMINIO });
+    const { rows } = await aislado.pool.query(
+      `select r.nombre as rol, count(p.id)::int as personas
+         from usuario u join rol r on r.id = u.rol_id
+         left join persona p on p.usuario_id = u.id
+        group by r.nombre order by r.nombre`,
+    );
+    assert.deepEqual(
+      rows.map((f) => [f.rol, f.personas]),
+      [
+        ['administrador', 0],
+        ['encargado', 0],
+        ['usuario', 1],
+      ],
     );
   });
 });

@@ -72,8 +72,10 @@ describe('POST /api/usuarios (registro, solo administrador)', () => {
     };
   }
 
+  // El nombre es único en cada llamada: una cuenta Usuario crea su persona, y el nombre de una
+  // persona es único en toda la base.
   const datosValidos = () => ({
-    nombre: 'Persona Nueva',
+    nombre: `Persona Nueva ${randomUUID().slice(0, 8)}`,
     email: correoNuevo(),
     rol: 'usuario',
     passwordTemporal: PASSWORD_TEMPORAL,
@@ -118,7 +120,7 @@ describe('POST /api/usuarios (registro, solo administrador)', () => {
     assert.deepEqual(r.cuerpo, {
       usuario: {
         id: r.cuerpo?.usuario?.id,
-        nombre: 'Persona Nueva',
+        nombre: datos.nombre,
         email: datos.email,
         rol: 'encargado',
       },

@@ -81,6 +81,7 @@ Restricciones:
 
 - El nombre es único sin importar mayúsculas, para que "Ana Pérez" no quede escrita de varias formas.
 - `usuario_id` apunta a `usuario` y es único: una cuenta pertenece a una sola persona.
+- Una cuenta con rol Usuario tiene siempre su persona: la crea (o vincula, si ya había una con ese nombre y sin cuenta) el servidor al crear la cuenta o al pasarla al rol Usuario. Las anteriores se rellenan con `npm run bd:personas`.
 
 ## equipo
 
@@ -261,12 +262,12 @@ El rastro de los cambios sensibles. Solo se insertan filas, nunca se editan ni s
 | accion | VARCHAR(30) | | no | | Qué hizo |
 | registro_id | INT | | no | | Id del registro afectado |
 | motivo | TEXT | | sí | | Por qué lo hizo |
-| datos | JSONB | | no | | Datos mínimos del registro, o el valor de antes y el de después |
+| datos | JSONB | | no | | Datos mínimos del registro, o el valor de antes y el de después. En cambiar_rol es { antes, despues } (los roles) y en cambiar_estado_cuenta es { activo } |
 | creado_en | TIMESTAMPTZ | | no | now() | Cuándo ocurrió |
 
 Restricciones:
 
-- La acción solo puede ser eliminar_prestamo, corregir_fecha, baja_equipo, eliminar_equipo o crear_cuenta.
+- La acción solo puede ser eliminar_prestamo, corregir_fecha, baja_equipo, eliminar_equipo, crear_cuenta, aprobar_solicitud, rechazar_solicitud, cambiar_rol, cambiar_estado_cuenta o cambiar_revision.
 - El motivo es obligatorio al eliminar un préstamo o dar de baja un equipo, y no puede ir en blanco.
 - `registro_id` no es clave foránea, porque el registro puede ya no existir. La acción indica si se refiere a un préstamo, un equipo o una cuenta.
 - Hay un índice en `accion` y `registro_id`.

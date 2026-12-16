@@ -32,6 +32,10 @@ export class ErrorDeBd extends Error {
 export const VIOLACION_UNICA = '23505';
 export const VIOLACION_CHECK = '23514';
 export const VIOLACION_LLAVE_FORANEA = '23503';
+// «División entre cero»: el aborto a propósito de una sentencia. Una sola sentencia con varios
+// `with` es atómica, pero SQL no tiene un «si esto falla, deshaz todo» sin PL/pgSQL; dividir entre
+// cero cuando se cumple la condición de abortar hace que PostgreSQL deshaga la sentencia entera.
+export const ABORTO_A_PROPOSITO = '22012';
 
 // El código de PostgreSQL de un error (ErrorDeBd lo conserva), o undefined si no trae uno.
 export function codigoDe(error: unknown): string | undefined {
@@ -55,6 +59,12 @@ export const MENSAJES_ERROR: Record<number, string> = {
 export const manejarErrores: ErrorRequestHandler = (error, _req, res, next) => {
   if (res.headersSent) {
     next(error);
+    return;
+  }
+  // Un interbloqueo (40P01) o un fallo de serialización (40001): PostgreSQL abortó UNA de dos
+  // sentencias que se esperaban a la vez, y no cambió nada. Es seguro repetir la petición.
+  if (error instanceof ErrorDeBd && (error.code === '40P01' || error.code === '40001')) {
+    res.status(409).json({ error: 'Otra persona estaba cambiando lo mismo. Intenta de nuevo' });
     return;
   }
   if (error instanceof ErrorDeBd) {
