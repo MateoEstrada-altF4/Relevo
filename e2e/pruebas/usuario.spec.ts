@@ -14,7 +14,7 @@ import {
 const barra = (page: Page) => page.getByRole('navigation', { name: 'Principal' });
 
 // El recorrido del rol usuario (pantallas de consulta, bocetos 35 a 44): ve solo lo suyo, en las
-// seis pantallas, y no entra a las de otros roles.
+// cinco pantallas, y no entra a las de otros roles.
 test('el usuario ve sus equipos, los disponibles, sus préstamos y sus avisos', async ({
   page,
   request,

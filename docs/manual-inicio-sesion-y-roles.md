@@ -636,7 +636,7 @@ La revisión diaria (avisos de vencidos y mantenimientos) ya corría sola, pero 
 
 ## 19. Pantallas del rol Usuario: consulta (Issue #45)
 
-El rol Usuario deja de ver solo el estado del servidor: entra a su propia barra lateral (color de acento azul, el de sus bocetos 35 a 44) con seis pantallas de **solo lectura**. Leen las rutas de la sección 17 (`GET /api/mis-prestamos`, `/api/mis-avisos` y `/api/equipos/disponibles`); pedir equipos y más tiempo es el siguiente PR (#47).
+El rol Usuario deja de ver solo el estado del servidor: entra a su propia barra lateral (color de acento azul, el de sus bocetos 35 a 44) con cinco pantallas de **solo lectura** (la 36 del boceto es «Mis equipos» con un préstamo vencido). Leen las rutas de la sección 17 (`GET /api/mis-prestamos`, `/api/mis-avisos` y `/api/equipos/disponibles`); pedir equipos y más tiempo se explica en la sección 20.
 
 ### Las pantallas
 
@@ -657,17 +657,17 @@ El rol Usuario deja de ver solo el estado del servidor: entra a su propia barra 
 - **Se pide todo el historial.** `/api/mis-prestamos` pagina de 20 en 20, pero una persona tiene pocos préstamos y los filtros y los números de las pastillas necesitan el conjunto. `useMisPrestamos` pide las páginas una tras otra (con un tope de 25) y las junta. «Mi préstamo» busca el id dentro de esa lista: el servidor solo entrega los de la cuenta, así que el de otra persona sale como «No encontramos ese préstamo entre los tuyos».
 - **El estado se calcula con la fecha de quien mira**, como en el resto de la aplicación (`estadoDe` con `hoyLocal`); el `estado` que trae el servidor no se usa para pintar. Las fechas siguen siendo de día («AAAA-MM-DD») y se convierten solo al mostrarlas (`fechaCorta`, `fechaLarga`).
 - **El nombre de quien entregó el equipo no se muestra**: el servidor no lo entrega al usuario (es un dato interno), así que el comprobante dice «El encargado».
-- **Sitios de enganche para el PR #47.** «Solicitar equipo» (en Mis equipos y en cada tarjeta de Disponibles) y «Pedir más tiempo» (en Mis equipos y en Mi préstamo) no se dibujan todavía: sus pantallas no existen. Todos dependen de `SOLICITUDES_LISTAS` en `cliente/src/enlacesSolicitudes.ts` (`false` hoy), que también guarda las direcciones. Quien agregue esas pantallas pone la bandera en `true`, añade sus rutas a `navegacion.ts` y a `CONTENIDO` (`App.tsx`), y «Mis solicitudes» a la barra.
+- **Pedir desde estas pantallas.** «Solicitar equipo» y «Pedir más tiempo» abren las pantallas de la sección 20; sus direcciones están en `cliente/src/enlacesSolicitudes.ts`.
 - **La persona de la cuenta.** Las pantallas solo muestran préstamos si la cuenta tiene su fila en `persona` (`persona.usuario_id`); sin ella, las listas salen vacías (ver sección 17). La crea la gestión de cuentas al crear una cuenta Usuario o cambiarle el rol (sección 16; las cuentas anteriores se arreglan con `npm run bd:personas`). Las pruebas e2e la vinculan por SQL (`vincularPersonaDelUsuario`, en `e2e/pruebas/ayudas.ts`).
 
 ### Pruebas
 
 - `cliente/pruebas/misPrestamos.test.ts`: la lógica pura (qué tiene en las manos, vencidos con la fecha de quien mira, filtros, conteos, unir páginas, buscar el préstamo por id, búsqueda de disponibles sin tildes, textos de los avisos) y `fechaLarga`; `cliente/pruebas/navegacion.test.ts`, con las secciones del usuario.
-- `e2e/pruebas/usuario.spec.ts`: el recorrido de las seis pantallas con datos reales (un equipo activo, uno vencido, uno devuelto, uno libre y uno de otra persona que no debe aparecer), que el usuario no abre las rutas de otros roles (ni la interfaz ni el servidor lo dejan) y viceversa, y el error de carga con «Reintentar».
+- `e2e/pruebas/usuario.spec.ts`: el recorrido de las cinco pantallas con datos reales (un equipo activo, uno vencido, uno devuelto, uno libre y uno de otra persona que no debe aparecer), que el usuario no abre las rutas de otros roles (ni la interfaz ni el servidor lo dejan) y viceversa, y el error de carga con «Reintentar».
 
-## 18. Pantallas de solicitudes: pedir y atender (Issue #47)
+## 20. Pantallas de solicitudes: pedir y atender (Issue #47)
 
-Cierra el ciclo de la sección 16: el usuario **pide** un equipo o más tiempo y el encargado **responde**. Son cinco pantallas que usan `POST` y `GET /api/solicitudes`, `POST /api/solicitudes/:id/aprobar` y `/rechazar`; no se tocó nada del servidor. `SOLICITUDES_LISTAS` (`cliente/src/enlacesSolicitudes.ts`) pasa a `true`: desde ahora «Solicitar equipo» y «Pedir más tiempo» se dibujan en las pantallas de la sección 17.
+Cierra el ciclo de la sección 17: el usuario **pide** un equipo o más tiempo y el encargado **responde**. Son cinco pantallas que usan `POST` y `GET /api/solicitudes`, `POST /api/solicitudes/:id/aprobar` y `/rechazar`; no se tocó nada del servidor. `SOLICITUDES_LISTAS` (`cliente/src/enlacesSolicitudes.ts`) pasa a `true`: desde ahora «Solicitar equipo» y «Pedir más tiempo» se dibujan en las pantallas de la sección 19.
 
 ### Las pantallas
 
