@@ -198,10 +198,27 @@ describe('solicitudes: rutas con la base real', () => {
       const deAna = idDe(await pedirEquipo(ana, await e.crearEquipo()));
       const deBeto = idDe(await pedirEquipo(beto, await e.crearEquipo()));
 
+      // Recorre todas las páginas: los demás archivos de pruebas corren a la vez sobre la misma
+      // base y dejan solicitudes en revisión, así que las dos de este test pueden no caer en la
+      // primera página (la lista trae primero las más antiguas, 20 por página).
       const ids = async (cuenta: Cuenta, consulta = '') => {
-        const r = await e.pedir(cuenta, 'GET', `/api/solicitudes${consulta}`);
-        assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
-        return (r.cuerpo as { solicitudes: Array<{ id: number }> }).solicitudes.map((s) => s.id);
+        const todos: number[] = [];
+        let pagina = 1;
+        let paginas: number;
+        do {
+          const union = consulta === '' ? '?' : '&';
+          const r = await e.pedir(
+            cuenta,
+            'GET',
+            `/api/solicitudes${consulta}${union}pagina=${pagina}`,
+          );
+          assert.equal(r.estado, 200, JSON.stringify(r.cuerpo));
+          const cuerpo = r.cuerpo as unknown as PaginaSolicitudes;
+          todos.push(...cuerpo.solicitudes.map((s) => s.id));
+          paginas = cuerpo.paginas;
+          pagina += 1;
+        } while (pagina <= paginas);
+        return todos;
       };
       const deAnaIds = await ids(ana);
       assert.ok(deAnaIds.includes(deAna));
