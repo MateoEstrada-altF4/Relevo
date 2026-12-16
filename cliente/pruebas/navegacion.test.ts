@@ -10,7 +10,7 @@ describe('navegación por rol', () => {
     assert.equal(inicioDe('usuario'), '/');
   });
 
-  test('el administrador ve Equipos, Préstamos, Avisos, Cuentas y Auditoría; el encargado, Préstamos, Inventario y Avisos', () => {
+  test('el administrador ve Equipos, Préstamos, Avisos, Cuentas, Revisión diaria y Auditoría; el encargado, Préstamos, Inventario y Avisos', () => {
     const rutas = (rol: 'administrador' | 'encargado' | 'usuario') =>
       SECCIONES[rol].map((seccion) => [seccion.ruta, seccion.etiqueta]);
     assert.deepEqual(rutas('administrador'), [
@@ -18,6 +18,7 @@ describe('navegación por rol', () => {
       ['/prestamos', 'Préstamos'],
       ['/avisos', 'Avisos'],
       ['/cuentas', 'Cuentas'],
+      ['/revision', 'Revisión diaria'],
       ['/auditoria', 'Auditoría'],
     ]);
     assert.deepEqual(rutas('encargado'), [

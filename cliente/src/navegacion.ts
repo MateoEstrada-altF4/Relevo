@@ -5,7 +5,7 @@ import type { Rol } from './useSesion.ts';
 // una (CONTENIDO, en App.tsx) tenga que nombrarlas todas: si se agrega una aquí y se olvida
 // allí, TypeScript lo marca al compilar en vez de fallar al abrirla.
 export type RutaSeccion =
-  '/auditoria' | '/avisos' | '/cuentas' | '/equipos' | '/inventario' | '/prestamos';
+  '/auditoria' | '/avisos' | '/cuentas' | '/equipos' | '/inventario' | '/prestamos' | '/revision';
 
 export interface Seccion {
   ruta: RutaSeccion;
@@ -22,6 +22,7 @@ export const SECCIONES: Record<Rol, Seccion[]> = {
     { ruta: '/prestamos', etiqueta: 'Préstamos', icono: 'prestamos' },
     { ruta: '/avisos', etiqueta: 'Avisos', icono: 'alerta' },
     { ruta: '/cuentas', etiqueta: 'Cuentas', icono: 'personas' },
+    { ruta: '/revision', etiqueta: 'Revisión diaria', icono: 'reloj' },
     { ruta: '/auditoria', etiqueta: 'Auditoría', icono: 'escudo' },
   ],
   encargado: [

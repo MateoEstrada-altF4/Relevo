@@ -3,6 +3,7 @@ import type { Response } from 'express';
 import { exigirCuentaLista, exigirRol, usuarioActual } from '../auth/middleware.ts';
 import type { ConsultaBd } from '../bd.ts';
 import { conId, idDe } from '../conId.ts';
+import { listarPrestamosDeEquipo } from '../prestamos/datos.ts';
 import { listarEquiposDisponibles } from '../solicitudes/lecturaUsuario.ts';
 import {
   actualizarEquipo,
@@ -93,6 +94,17 @@ export function crearRutasEquipos({ bd }: { bd: ConsultaBd }): Router {
       return;
     }
     res.json({ mantenimientos });
+  });
+
+  // Quién ha tenido el equipo, el más reciente primero (la ficha del equipo). Lo consulta el
+  // encargado y el administrador, igual que el resto de la lectura del inventario.
+  router.get('/:id/prestamos', consulta, conIdEquipo, async (_req, res) => {
+    const prestamos = await listarPrestamosDeEquipo(bd, idDe(res));
+    if (!prestamos) {
+      res.status(404).json(NO_EXISTE);
+      return;
+    }
+    res.json({ prestamos });
   });
 
   router.post('/', cambio, async (req, res) => {

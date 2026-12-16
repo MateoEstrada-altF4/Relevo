@@ -12,6 +12,7 @@ import type { ConsultaBd } from './bd.ts';
 import { crearRutasEquipos } from './equipos/rutas.ts';
 import { manejarErrores, mensajeDe } from './errores.ts';
 import { crearRutasPersonas, crearRutasPrestamos } from './prestamos/rutas.ts';
+import { crearRutasConfiguracion, crearRutasRevision } from './revision/rutas.ts';
 import {
   crearRutasMisAvisos,
   crearRutasMisPrestamos,
@@ -57,6 +58,8 @@ export function crearApp({
   app.use('/api/personas', crearRutasPersonas({ bd }));
   app.use('/api/auditoria', crearRutasAuditoria({ bd }));
   app.use('/api/avisos', crearRutasAvisos({ bd }));
+  app.use('/api/revision', crearRutasRevision({ bd }));
+  app.use('/api/configuracion', crearRutasConfiguracion({ bd }));
   app.use('/api/solicitudes', crearRutasSolicitudes({ bd }));
   app.use('/api/mis-prestamos', crearRutasMisPrestamos({ bd }));
   app.use('/api/mis-avisos', crearRutasMisAvisos({ bd }));
