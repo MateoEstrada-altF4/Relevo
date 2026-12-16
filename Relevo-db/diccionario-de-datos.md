@@ -193,6 +193,8 @@ Restricciones:
 
 Enviar una solicitud no aparta el equipo. Solo el préstamo lo hace.
 
+Cómo la usa el servidor (`servidor/src/solicitudes/`): la persona sale de `persona.usuario_id` de la cuenta que pide, nunca del cuerpo de la petición. Aprobar una solicitud de tipo equipo crea el préstamo y pone el equipo en «prestado» en la misma sentencia; aprobar una de tipo mas_tiempo mueve `prestamo.fecha_prevista` a `fecha_hasta` y deja la fila `corregir_fecha` en `auditoria`. Aprobar y rechazar quedan en `auditoria` como `aprobar_solicitud` y `rechazar_solicitud`, con el id de la solicitud en `registro_id`.
+
 ## aviso
 
 Los avisos que crea la revisión diaria: préstamos vencidos y mantenimientos pendientes.

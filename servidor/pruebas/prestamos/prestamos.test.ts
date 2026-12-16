@@ -974,18 +974,25 @@ describe('/api/prestamos con la base de datos real', () => {
     });
 
     test('los conteos son de todo el historial: no cambian con la búsqueda ni con el filtro', async () => {
-      const antes = await lista({ q: 'sin-coincidencias-' + token(), estado: 'devueltos' });
-      assert.equal(antes.cuerpo?.total, 0);
-      await cuatro();
-      const despues = await lista({ q: 'sin-coincidencias-' + token(), estado: 'devueltos' });
-      const a = antes.cuerpo?.conteos;
-      const d = despues.cuerpo?.conteos;
-      assert.ok(a && d);
-      // Cuatro préstamos nuevos: dos activos (incluye el que vence hoy), uno vencido, uno devuelto.
-      assert.deepEqual(
-        [d.activos - a.activos, d.vencidos - a.vencidos, d.devueltos - a.devueltos],
-        [2, 1, 1],
-      );
+      // Los conteos son de TODA la tabla, y otros archivos de prueba (las solicitudes, las
+      // operaciones cruzadas) crean, devuelven y borran préstamos a la vez. Si uno lo hace entre las
+      // dos lecturas, las diferencias no son las de esta prueba: se repite sin dar por mala la
+      // primera medición. Si de verdad los conteos dependieran del filtro, fallarían todas las veces.
+      let diferencias: number[] = [];
+      for (let intento = 0; intento < 10; intento++) {
+        const antes = await lista({ q: 'sin-coincidencias-' + token(), estado: 'devueltos' });
+        assert.equal(antes.cuerpo?.total, 0);
+        await cuatro();
+        const despues = await lista({ q: 'sin-coincidencias-' + token(), estado: 'devueltos' });
+        const a = antes.cuerpo?.conteos;
+        const d = despues.cuerpo?.conteos;
+        assert.ok(a && d);
+        diferencias = [d.activos - a.activos, d.vencidos - a.vencidos, d.devueltos - a.devueltos];
+        // Cuatro préstamos nuevos: dos activos (incluye el que vence hoy), uno vencido, uno devuelto.
+        if (diferencias.join() === '2,1,1') break;
+        await new Promise((resolver) => setTimeout(resolver, 500));
+      }
+      assert.deepEqual(diferencias, [2, 1, 1]);
     });
 
     test('la búsqueda ignora mayúsculas y acentos, y encuentra por equipo y por persona', async () => {
