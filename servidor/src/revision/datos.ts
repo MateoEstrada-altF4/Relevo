@@ -34,37 +34,44 @@ export type ResultadoGuardado =
 // UNA sola sentencia. `antes` bloquea la fila (`for update`): si dos administradores guardan a la
 // vez, la segunda espera y su «antes» es lo que dejó la primera, así que el rastro cuenta la
 // verdad. Guardar lo mismo que ya había no cambia nada ni deja rastro. La zona debe existir también
-// para PostgreSQL (la revisión calcula «hoy» con `at time zone`): se comprueba contra su catálogo.
+// para PostgreSQL (la revisión calcula «hoy» con `at time zone`): se busca en su catálogo sin
+// distinguir mayúsculas y se guarda con la ortografía que ese catálogo tiene («asia/kolkata» →
+// «Asia/Kolkata»), no con la que da Intl, que para algunas zonas es el nombre viejo.
 export async function guardarConfiguracion(
   bd: ConsultaBd,
   datos: DatosConfiguracion,
   usuarioId: number,
 ): Promise<ResultadoGuardado> {
   const { rows } = await bd.query<{ cambiadas: number; zona_conocida: boolean }>(
-    `with antes as (
+    `with zona as (
+       select name from pg_timezone_names
+        where lower(name) = lower($2::text)
+        order by name = $2::text desc, name
+        limit 1
+     ),
+     antes as (
        select id, to_char(hora_revision, 'HH24:MI') as hora, zona_horaria as zona
          from configuracion
           for update
      ),
      cambio as (
        update configuracion c
-          set hora_revision = $1::time, zona_horaria = $2::text, actualizado_en = now()
-         from antes a
+          set hora_revision = $1::time, zona_horaria = z.name, actualizado_en = now()
+         from antes a, zona z
         where c.id = a.id
-          and (a.hora <> $1::text or a.zona <> $2::text)
-          and exists (select 1 from pg_timezone_names where name = $2::text)
-       returning a.hora as hora_antes, a.zona as zona_antes
+          and (a.hora <> $1::text or a.zona <> z.name)
+       returning a.hora as hora_antes, a.zona as zona_antes, z.name as zona_nueva
      ),
      rastro as (
        insert into auditoria (usuario_id, accion, registro_id, datos)
        select $3::int, 'cambiar_revision', 1,
               jsonb_build_object('antes', jsonb_build_object('hora', hora_antes, 'zona', zona_antes),
-                                 'despues', jsonb_build_object('hora', $1::text, 'zona', $2::text))
+                                 'despues', jsonb_build_object('hora', $1::text, 'zona', zona_nueva))
          from cambio
        returning id
      )
      select (select count(*) from cambio)::int as cambiadas,
-            exists (select 1 from pg_timezone_names where name = $2::text) as zona_conocida`,
+            exists (select 1 from zona) as zona_conocida`,
     [datos.hora, datos.zonaHoraria, usuarioId],
   );
   if (!rows[0].zona_conocida) return { problema: 'zona-desconocida' };

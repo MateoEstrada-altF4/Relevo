@@ -10,16 +10,21 @@ const MENSAJE_ZONA = 'La zona horaria no es válida (por ejemplo: America/Guatem
 // La columna es VARCHAR(50).
 const LARGO_MAX_ZONA = 50;
 
-// El nombre canónico de una zona IANA («america/guatemala» → «America/Guatemala»), o null si Intl
-// no la conoce. El reloj de la revisión (reloj.ts) calcula la hora local con Intl, así que una
-// zona que Intl no entiende dejaría la revisión sin correr nunca. Además se descarta lo que no sea
-// un nombre «Región/Ciudad» o «UTC»: Intl acepta desfases como «+05:00», pero PostgreSQL los
-// lee al revés (como POSIX) y la revisión contaría mal el día. La base confirma al guardar que
-// conoce el nombre (ver guardarConfiguracion).
+// El texto de una zona IANA tal como se escribió, o null si no sirve. El reloj de la revisión
+// (reloj.ts) calcula la hora local con Intl, así que una zona que Intl no entiende dejaría la
+// revisión sin correr nunca. Además se descarta lo que no sea un nombre «Región/Ciudad» o «UTC»:
+// Intl acepta desfases como «+05:00», pero PostgreSQL los lee al revés (como POSIX) y la revisión
+// contaría mal el día.
+//
+// Aquí NO se devuelve el nombre que da Intl (`resolvedOptions().timeZone`): para algunas zonas es
+// el nombre viejo («Asia/Calcutta», «Europe/Kiev») y PostgreSQL solo tiene el nuevo
+// («Asia/Kolkata», «Europe/Kyiv»). La ortografía canónica la toma la base al guardar (ver
+// guardarConfiguracion), que es de donde lee la revisión.
 export function zonaIana(texto: string): string | null {
   if (!/^(UTC|[A-Za-z]+(\/[A-Za-z0-9_+-]+)+)$/i.test(texto)) return null;
   try {
-    return new Intl.DateTimeFormat('en-US', { timeZone: texto }).resolvedOptions().timeZone;
+    new Intl.DateTimeFormat('en-US', { timeZone: texto });
+    return texto;
   } catch {
     return null;
   }

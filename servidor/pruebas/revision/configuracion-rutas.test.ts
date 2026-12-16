@@ -30,10 +30,13 @@ interface Pagina {
 }
 
 describe('zonaIana y validarConfiguracion', () => {
-  test('acepta nombres IANA y los deja con su mayúscula canónica', () => {
+  test('acepta nombres IANA y los devuelve como se escribieron (la base fija la ortografía)', () => {
     assert.equal(zonaIana('America/Guatemala'), 'America/Guatemala');
-    assert.equal(zonaIana('america/guatemala'), 'America/Guatemala');
+    assert.equal(zonaIana('america/guatemala'), 'america/guatemala');
     assert.equal(zonaIana('UTC'), 'UTC');
+    // Intl los conoce, pero su nombre «resuelto» es el viejo (Asia/Calcutta): no se usa.
+    assert.equal(zonaIana('Asia/Kolkata'), 'Asia/Kolkata');
+    assert.equal(zonaIana('America/Argentina/Buenos_Aires'), 'America/Argentina/Buenos_Aires');
   });
 
   test('rechaza lo que no es una zona IANA, incluidos los desfases que PostgreSQL lee al revés', () => {
@@ -138,6 +141,27 @@ describe('configuración y ejecuciones de la revisión', () => {
         antes: { hora: '06:00', zona: 'America/Guatemala' },
         despues: { hora: '07:30', zona: 'America/Mexico_City' },
       });
+    });
+
+    test('las zonas cuyo nombre viejo difiere se guardan con el nombre de la base y se leen igual', async () => {
+      const zonas = [
+        ['Asia/Kolkata', 'Asia/Kolkata'],
+        ['asia/kolkata', 'Asia/Kolkata'],
+        ['America/Argentina/Buenos_Aires', 'America/Argentina/Buenos_Aires'],
+        ['Europe/Kyiv', 'Europe/Kyiv'],
+      ];
+      for (const [escrita, guardada] of zonas) {
+        const r = await api.pedir<Configuracion>('PUT', '/api/configuracion/revision', {
+          cookie: admin.cookie,
+          cuerpo: { hora: '09:15', zonaHoraria: escrita },
+        });
+        assert.equal(r.estado, 200, `${escrita}: ${JSON.stringify(r.cuerpo)}`);
+        assert.equal(r.cuerpo.configuracion.zonaHoraria, guardada, escrita);
+        const leida = await api.pedir<Configuracion>('GET', '/api/configuracion/revision', {
+          cookie: admin.cookie,
+        });
+        assert.equal(leida.cuerpo.configuracion.zonaHoraria, guardada, escrita);
+      }
     });
 
     test('guardar lo mismo que ya hay responde 200 y no deja rastro', async () => {
