@@ -94,17 +94,18 @@ test('el recorrido completo: crear, consultar, corregir, eliminar con motivo y d
     'Encargado',
   );
 
-  // 7. PERMISOS. Quien solo es «usuario» no tiene Préstamos ni Equipos, ni por la dirección.
+  // 7. PERMISOS. Quien solo es «usuario» no tiene Préstamos ni Equipos (solo «Mis préstamos» y «Mis
+  // equipos»), ni por la dirección: su dirección lo devuelve a su inicio.
   const contextoUsuario = await browser.newContext();
   const usuario = await contextoUsuario.newPage();
   await iniciarSesion(usuario, 'usuario');
-  await expect(usuario.getByRole('link', { name: 'Préstamos' })).toHaveCount(0);
-  await expect(usuario.getByRole('link', { name: 'Equipos' })).toHaveCount(0);
+  await expect(usuario.getByRole('link', { name: 'Préstamos', exact: true })).toHaveCount(0);
+  await expect(usuario.getByRole('link', { name: 'Equipos', exact: true })).toHaveCount(0);
   await usuario.goto('/prestamos');
   // Primero algo POSITIVO: la sesión cargó y la dirección lo devolvió al inicio. Sin esto, «no hay
   // encabezado» se cumpliría en el primer instante, antes de que la página termine de cargar.
   await expect(usuario.getByText(NOMBRE_DE.usuario).first()).toBeVisible();
-  await expect(usuario).toHaveURL(/\/$/);
+  await expect(usuario).toHaveURL(/\/mis-equipos$/);
   await expect(usuario.getByRole('heading', { level: 1, name: 'Préstamos' })).toHaveCount(0);
   await contextoUsuario.close();
 });

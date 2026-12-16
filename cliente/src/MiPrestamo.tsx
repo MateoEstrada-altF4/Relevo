@@ -1,0 +1,116 @@
+import { Link, useLocation, useParams } from 'react-router';
+import Comprobante from './components/Comprobante.tsx';
+import { ErrorConReintento, Titulo } from './components/Controles.tsx';
+import EnlaceBoton from './components/EnlaceBoton.tsx';
+import EnlaceVolver from './components/EnlaceVolver.tsx';
+import { Icono } from './components/Iconos.tsx';
+import PildoraPrestamo from './components/PildoraPrestamo.tsx';
+import { SOLICITUDES_LISTAS, urlMasTiempo } from './enlacesSolicitudes.ts';
+import { fechaLarga, nombreDe } from './formato.ts';
+import { busquedaDeMisPrestamos, buscarMiPrestamo, estadoDeMiPrestamo } from './misPrestamos.ts';
+import type { MiPrestamo } from './misPrestamos.ts';
+import { hoyLocal } from './prestamos.ts';
+import { useMisPrestamos } from './useMisPrestamos.ts';
+import type { UsuarioSesion } from './useSesion.ts';
+
+// Un préstamo propio (boceto 42): el comprobante y cómo devolverlo. La ruta /mis-prestamos/:id
+// reutiliza el componente al pasar de un préstamo a otro; con key={id} React monta uno nuevo y una
+// respuesta tardía del anterior no pinta el equivocado.
+export default function MiPrestamo({ usuario }: { usuario: UsuarioSesion }) {
+  const { id = '' } = useParams();
+  return <Detalle key={id} id={id} usuario={usuario} />;
+}
+
+function Detalle({ id, usuario }: { id: string; usuario: UsuarioSesion }) {
+  const { carga, recargar } = useMisPrestamos();
+  const volverA = `/mis-prestamos${busquedaDeMisPrestamos(useLocation().state)}`;
+  const prestamo = carga.estado === 'listo' ? buscarMiPrestamo(carga.datos.prestamos, id) : null;
+
+  return (
+    <>
+      <EnlaceVolver a={volverA} texto="Mis préstamos" />
+
+      {carga.estado === 'cargando' && <p className="m-0 text-rl-suave">Cargando el préstamo…</p>}
+      {carga.estado === 'error' && (
+        <ErrorConReintento mensaje={carga.mensaje} reintentar={recargar} />
+      )}
+      {carga.estado === 'listo' &&
+        (prestamo === null ? (
+          <p className="m-0 rounded-[10px] border border-rl-linea bg-white px-5 py-6">
+            No encontramos ese préstamo entre los tuyos.{' '}
+            <Link to="/mis-prestamos" className="font-semibold text-acento hover:underline">
+              Ver mis préstamos
+            </Link>
+          </p>
+        ) : (
+          <Contenido prestamo={prestamo} usuario={usuario} />
+        ))}
+    </>
+  );
+}
+
+function Contenido({ prestamo, usuario }: { prestamo: MiPrestamo; usuario: UsuarioSesion }) {
+  const estado = estadoDeMiPrestamo(prestamo, hoyLocal());
+  const devuelto = prestamo.fechaDevolucion !== null;
+  const vencido = estado.tipo === 'tarde';
+  const nombre = nombreDe(prestamo.equipo);
+
+  return (
+    <>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <Titulo>{nombre}</Titulo>
+        <PildoraPrestamo estado={estado} />
+      </header>
+
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,340px),1fr))] items-start gap-5">
+        <Comprobante
+          id={prestamo.id}
+          equipo={nombre}
+          persona={usuario.nombre}
+          // El nombre de quien registró el préstamo es un dato interno que el servidor no entrega
+          // al usuario: se nombra por su función.
+          entrega="El encargado"
+          fechaSalida={prestamo.fechaSalida}
+          fechaPrevista={prestamo.fechaPrevista}
+        />
+
+        <div className="flex flex-col gap-4">
+          <section
+            aria-labelledby="como-devolverlo"
+            className="flex flex-col items-start gap-3 rounded-[14px] border border-rl-linea bg-white p-6"
+          >
+            <h2
+              id="como-devolverlo"
+              className="m-0 font-display text-[22px] font-extrabold [font-stretch:112%]"
+            >
+              {devuelto ? 'Ya lo devolviste' : 'Cómo devolverlo'}
+            </h2>
+            <p className="m-0">
+              {devuelto
+                ? `Lo devolviste el ${fechaLarga(prestamo.fechaDevolucion ?? '', false)}.`
+                : vencido
+                  ? `Debías devolverlo el ${fechaLarga(prestamo.fechaPrevista)}. Llévalo al encargado lo antes posible: él registrará la devolución.`
+                  : `Entrégalo al encargado a más tardar el ${fechaLarga(prestamo.fechaPrevista)}. Él registrará la devolución.`}
+            </p>
+            {!devuelto && prestamo.conSolicitudPendiente && (
+              <p className="m-0 text-rl-suave">Ya pediste más tiempo: espera la respuesta.</p>
+            )}
+            {/* Enganche del PR de solicitudes (#47): pedir más tiempo. */}
+            {SOLICITUDES_LISTAS && !devuelto && !prestamo.conSolicitudPendiente && (
+              <EnlaceBoton a={urlMasTiempo(prestamo.id)} variante="secundario">
+                Pedir más tiempo
+              </EnlaceBoton>
+            )}
+          </section>
+
+          {!devuelto && (
+            <p className="m-0 flex items-center gap-2.5 rounded-lg bg-rl-celeste px-3.5 py-3 text-sm text-rl-teal">
+              <Icono nombre="reloj" tamano={17} />
+              Tú no registras la devolución. Solo el encargado puede hacerlo.
+            </p>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

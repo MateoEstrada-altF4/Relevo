@@ -633,3 +633,34 @@ La revisión diaria (avisos de vencidos y mantenimientos) ya corría sola, pero 
 - **Pantalla Ficha del equipo** (boceto 15): se abre desde el nombre del equipo en *Equipos* (administrador, `/equipos/:id`) y desde el enlace *Ficha* de cada tarjeta de *Inventario* (encargado, `/inventario/:id`). Muestra su estado y si el mantenimiento está al día, el préstamo actual («Ana Pérez lo devuelve el 13 de noviembre. Quedan 7 días.») con enlace al préstamo, el próximo mantenimiento con las mismas acciones que el inventario (enviar a mantenimiento, registrar) y «Quién lo ha tenido». Un equipo que no existe dice «Equipo no encontrado». Un 409 al enviar o registrar vuelve a pedir la ficha.
 - **Pruebas del servidor** (en un esquema propio, ver sección 16): `pruebas/revision/configuracion-rutas.test.ts` (permisos de las tres rutas, guardar con su rastro, mismo valor sin rastro, 400, el reloj, carrera de cuatro guardados, páginas de ejecuciones) y `pruebas/equipos/prestamos-de-equipo.test.ts` (orden, solo ese equipo, vacío, 404, 401/403). La matriz de permisos incluye las cuatro rutas (con `PUT`).
 - **Pruebas del cliente:** `revision.test.ts` (avisos de la programación, próxima revisión incluidos el cambio de día por zona y el fin de año, detalle, duración y líneas del registro) y `ficha.test.ts` (iniciales, préstamo actual, mantenimiento, línea de tiempo). E2E: `revision.spec.ts` (ejecutar, hora mal escrita, guardar, auditoría; deja la hora como estaba) y `ficha.spec.ts` (encargado y administrador).
+
+## 19. Pantallas del rol Usuario: consulta (Issue #45)
+
+El rol Usuario deja de ver solo el estado del servidor: entra a su propia barra lateral (color de acento azul, el de sus bocetos 35 a 44) con seis pantallas de **solo lectura**. Leen las rutas de la sección 17 (`GET /api/mis-prestamos`, `/api/mis-avisos` y `/api/equipos/disponibles`); pedir equipos y más tiempo es el siguiente PR (#47).
+
+### Las pantallas
+
+| Dirección | Pantalla (boceto) | Qué muestra |
+| --- | --- | --- |
+| `/mis-equipos` (su inicio) | Mis equipos (35) y con préstamo vencido (36) | «Hola, {nombre}», una tarjeta por cada equipo que tiene en las manos (vencidos primero) y cuántos hay disponibles. Si alguno ya pasó su fecha, una franja naranja arriba. |
+| `/disponibles` | Equipos disponibles (37) | Las etiquetas de los equipos libres, con buscador por nombre («laptop 09») que ignora mayúsculas y tildes. |
+| `/mis-prestamos` | Mis préstamos (41) | Tabla de sus préstamos con los filtros Todos / Activos / Devueltos (con su cantidad). El filtro vive en la dirección (`?estado=devueltos`). |
+| `/mis-prestamos/:id` | Mi préstamo (42) | El comprobante, cómo devolverlo y la nota «Tú no registras la devolución. Solo el encargado puede hacerlo.» |
+| `/mis-avisos` | Mis avisos (44) | Sus préstamos vencidos, con un enlace al préstamo. El número junto a «Avisos» en la barra sale de los mismos datos. |
+
+(Lo que el boceto llama «Mis equipos con préstamo vencido» no es otra pantalla: es la misma con un equipo vencido.)
+
+### Decisiones
+
+- **Las rutas de otros roles no existen para el usuario.** `SECCIONES.usuario` (en `cliente/src/navegacion.ts`) es la lista de lo que puede abrir: escribir `/prestamos` o `/inventario` lo devuelve a `/mis-equipos`, y al revés, el encargado y el administrador no entran a `/mis-equipos`. Esto solo oculta: quien decide es el servidor, que responde `403` al usuario en `/api/prestamos`, `/api/equipos`, `/api/avisos` y `/api/auditoria` (lo comprueba el e2e).
+- **Los avisos del usuario son otros datos.** El personal recibe `/api/avisos` (todos, con la revisión y los mantenimientos); el usuario, `/api/mis-avisos` (solo los suyos). Cada rol tiene su proveedor (`ProveedorAvisos` y `ProveedorMisAvisos`, en `AvisosContexto.tsx`) y la barra lateral lee el total del que exista (`useTotalDeAvisos`).
+- **Se pide todo el historial.** `/api/mis-prestamos` pagina de 20 en 20, pero una persona tiene pocos préstamos y los filtros y los números de las pastillas necesitan el conjunto. `useMisPrestamos` pide las páginas una tras otra (con un tope de 25) y las junta. «Mi préstamo» busca el id dentro de esa lista: el servidor solo entrega los de la cuenta, así que el de otra persona sale como «No encontramos ese préstamo entre los tuyos».
+- **El estado se calcula con la fecha de quien mira**, como en el resto de la aplicación (`estadoDe` con `hoyLocal`); el `estado` que trae el servidor no se usa para pintar. Las fechas siguen siendo de día («AAAA-MM-DD») y se convierten solo al mostrarlas (`fechaCorta`, `fechaLarga`).
+- **El nombre de quien entregó el equipo no se muestra**: el servidor no lo entrega al usuario (es un dato interno), así que el comprobante dice «El encargado».
+- **Sitios de enganche para el PR #47.** «Solicitar equipo» (en Mis equipos y en cada tarjeta de Disponibles) y «Pedir más tiempo» (en Mis equipos y en Mi préstamo) no se dibujan todavía: sus pantallas no existen. Todos dependen de `SOLICITUDES_LISTAS` en `cliente/src/enlacesSolicitudes.ts` (`false` hoy), que también guarda las direcciones. Quien agregue esas pantallas pone la bandera en `true`, añade sus rutas a `navegacion.ts` y a `CONTENIDO` (`App.tsx`), y «Mis solicitudes» a la barra.
+- **La persona de la cuenta.** Las pantallas solo muestran préstamos si la cuenta tiene su fila en `persona` (`persona.usuario_id`); sin ella, las listas salen vacías (ver sección 17). La crea la gestión de cuentas al crear una cuenta Usuario o cambiarle el rol (sección 16; las cuentas anteriores se arreglan con `npm run bd:personas`). Las pruebas e2e la vinculan por SQL (`vincularPersonaDelUsuario`, en `e2e/pruebas/ayudas.ts`).
+
+### Pruebas
+
+- `cliente/pruebas/misPrestamos.test.ts`: la lógica pura (qué tiene en las manos, vencidos con la fecha de quien mira, filtros, conteos, unir páginas, buscar el préstamo por id, búsqueda de disponibles sin tildes, textos de los avisos) y `fechaLarga`; `cliente/pruebas/navegacion.test.ts`, con las secciones del usuario.
+- `e2e/pruebas/usuario.spec.ts`: el recorrido de las seis pantallas con datos reales (un equipo activo, uno vencido, uno devuelto, uno libre y uno de otra persona que no debe aparecer), que el usuario no abre las rutas de otros roles (ni la interfaz ni el servidor lo dejan) y viceversa, y el error de carga con «Reintentar».

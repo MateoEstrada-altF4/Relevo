@@ -54,6 +54,13 @@ const TRAZOS = {
       <path d="M12 10v5M12 18h.01" />
     </>
   ),
+  filtros: <path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M8 14v6" />,
+  campana: (
+    <>
+      <path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z" />
+      <path d="M10 21h4" />
+    </>
+  ),
   salir: <path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H10" />,
   cerrar: <path d="M6 6l12 12M18 6L6 18" />,
 } satisfies Record<string, ReactNode>;

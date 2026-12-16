@@ -9,6 +9,17 @@ const PIE: Record<EstadoEquipo, string> = {
   de_baja: 'bg-[#e9e8ef] text-rl-suave',
 };
 
+// El pie a medida de quien mira un equipo desde el rol usuario: en vez del estado del inventario
+// dice lo que importa a esa persona («Lo tienes tú», «Solicitar»). `fondo` elige el color: el de un
+// estado de equipo, o «aviso» (naranja) para lo vencido.
+export interface PieDeTarjeta {
+  titulo: string;
+  detalle: string;
+  fondo: EstadoEquipo | 'aviso';
+}
+
+const FONDO_AVISO = 'bg-rl-aviso text-rl-tinta';
+
 // La etiqueta del equipo: su tipo, su número grande y su estado. La usa el inventario del
 // encargado y la vista previa del formulario del administrador.
 export default function TarjetaEquipo({
@@ -19,6 +30,7 @@ export default function TarjetaEquipo({
   proximoMantenimiento,
   tieneHistorial = false,
   grande = false,
+  pie,
 }: {
   tipo: string;
   numero: number | null;
@@ -27,6 +39,7 @@ export default function TarjetaEquipo({
   proximoMantenimiento: string | null;
   tieneHistorial?: boolean;
   grande?: boolean;
+  pie?: PieDeTarjeta;
 }) {
   const segundaLinea =
     estado === 'de_baja'
@@ -55,9 +68,17 @@ export default function TarjetaEquipo({
       >
         {dosCifras(numero)}
       </div>
-      <div className={`flex min-h-[38px] flex-col justify-center px-3 py-2 ${PIE[estado]}`}>
-        <span className="text-[13px] leading-tight font-bold">{NOMBRE_ESTADO[estado]}</span>
-        {segundaLinea && <span className="text-[12.5px] leading-tight">{segundaLinea}</span>}
+      <div
+        className={`flex min-h-[38px] flex-col justify-center px-3 py-2 ${
+          pie ? (pie.fondo === 'aviso' ? FONDO_AVISO : PIE[pie.fondo]) : PIE[estado]
+        }`}
+      >
+        <span className="text-[13px] leading-tight font-bold">
+          {pie ? pie.titulo : NOMBRE_ESTADO[estado]}
+        </span>
+        {(pie ? pie.detalle : segundaLinea) && (
+          <span className="text-[12.5px] leading-tight">{pie ? pie.detalle : segundaLinea}</span>
+        )}
       </div>
     </div>
   );

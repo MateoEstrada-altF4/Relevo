@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect } from '@playwright/test';
+import pg from 'pg';
 import type { APIRequestContext, Page } from '@playwright/test';
 
 export type Rol = 'administrador' | 'encargado' | 'usuario';
@@ -115,4 +116,50 @@ export async function devolverPrestamo(request: APIRequestContext, prestamoId: n
     data: { fechaDevolucion: diaUtc(0) },
   });
   expect(r.status(), 'registrar la devolución').toBe(200);
+}
+
+// Presta un equipo por la API (como encargado) a una persona, con las fechas dadas en días desde
+// hoy (UTC). El servidor acepta salidas de hasta 7 días atrás. Devuelve el id del préstamo.
+export async function prestarA(
+  request: APIRequestContext,
+  equipoId: number,
+  persona: string,
+  { salida, prevista }: { salida: number; prevista: number },
+): Promise<number> {
+  await sesionPorApi(request, 'encargado');
+  const r = await request.post('/api/prestamos', {
+    data: { equipoId, persona, fechaSalida: diaUtc(salida), fechaPrevista: diaUtc(prevista) },
+  });
+  expect(r.status(), 'registrar el préstamo').toBe(201);
+  const { prestamo } = (await r.json()) as { prestamo: { id: number } };
+  return prestamo.id;
+}
+
+// Hace que la cuenta de prueba del rol usuario tenga su persona (persona.usuario_id): sin ella, no
+// ve ningún préstamo. Ninguna ruta crea esa fila todavía, así que se hace por SQL con las mismas
+// variables PG* del servidor. Se puede repetir: si ya hay una persona con ese nombre (porque un
+// préstamo la creó por su nombre) solo se le liga la cuenta. Devuelve el nombre de la persona.
+export async function vincularPersonaDelUsuario(): Promise<string> {
+  const nombre = NOMBRE_DE.usuario;
+  const cliente = new pg.Client();
+  await cliente.connect();
+  try {
+    await cliente.query(
+      `insert into persona (nombre, usuario_id)
+       select $1, id from usuario where lower(email) = $2
+       on conflict (lower(nombre)) do update set usuario_id = excluded.usuario_id`,
+      [nombre, correoDe('usuario')],
+    );
+  } finally {
+    await cliente.end();
+  }
+  return nombre;
+}
+
+// Ejecuta la revisión diaria por la API (como administrador): crea los avisos de los préstamos que
+// ya vencieron. La revisión automática está apagada en las pruebas, así que se pide a mano.
+export async function ejecutarRevision(request: APIRequestContext) {
+  await sesionPorApi(request, 'administrador');
+  const r = await request.post('/api/avisos/revision');
+  expect(r.status(), 'ejecutar la revisión').toBe(200);
 }
