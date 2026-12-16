@@ -166,6 +166,7 @@ En desarrollo, el cliente reenvía las llamadas a `/api` hacia el servidor, así
 | `npm run e2e` | Corre las pruebas de extremo a extremo con un navegador real (ver [Pruebas](#pruebas)) |
 | `npm run bd:pruebas` | Corre las pruebas del esquema de la base |
 | `npm run bd:semilla` | Crea (o restablece) una cuenta de desarrollo por rol |
+| `npm run bd:demo` | Carga datos de demostración sobre un inventario vacío (antes hace falta `bd:semilla`) |
 | `npm run bd:personas` | Crea o vincula la persona de las cuentas Usuario que aún no la tienen (una sola vez) |
 | `npm run build` | Genera el cliente para producción en `cliente/dist` |
 | `npm run bd:levantar` | Levanta PostgreSQL |
