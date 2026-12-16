@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { ReactNode } from 'react';
 
 // Iconos de línea del boceto. Son decorativos: el texto que los acompaña dice lo mismo.
@@ -86,6 +87,43 @@ export function Icono({ nombre, tamano = 19 }: { nombre: NombreIcono; tamano?: n
   );
 }
 
+// La flecha circular de Relevo sola (la «O» del logotipo), para la pantalla de «Solicitud enviada».
+// El degradado lleva un id propio por instancia: con varias marcas en la página, un id repetido
+// sería HTML inválido.
+export function MarcaRelevo({ tamano = 28 }: { tamano?: number }) {
+  const idDegradado = useId();
+  return (
+    <svg
+      width={tamano}
+      height={tamano}
+      viewBox="0 0 100 100"
+      aria-hidden="true"
+      className="flex-none"
+    >
+      <defs>
+        <linearGradient id={idDegradado} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#312783" />
+          <stop offset="1" stopColor="#0086FF" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M59.19 13.13A38 38 0 0 1 71.25 81.50"
+        fill="none"
+        stroke={`url(#${idDegradado})`}
+        strokeWidth="17"
+      />
+      <polygon points="54.67,92.69 81.31,96.43 61.18,66.58" fill="#0086FF" />
+      <path
+        d="M40.81 86.87A38 38 0 0 1 28.75 18.50"
+        fill="none"
+        stroke={`url(#${idDegradado})`}
+        strokeWidth="17"
+      />
+      <polygon points="45.33,7.31 18.69,3.57 38.82,33.42" fill="#312783" />
+    </svg>
+  );
+}
+
 // Logotipo de Relevo: la palabra con la flecha circular en lugar de la "O".
 export function Logo() {
   return (
@@ -95,28 +133,7 @@ export function Logo() {
       className="inline-flex items-center gap-px font-display text-[27px] leading-none font-black tracking-tight text-rl-tinta [font-stretch:112%]"
     >
       RELEV
-      <svg width="28" height="28" viewBox="0 0 100 100" aria-hidden="true" className="flex-none">
-        <defs>
-          <linearGradient id="logo-relevo" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#312783" />
-            <stop offset="1" stopColor="#0086FF" />
-          </linearGradient>
-        </defs>
-        <path
-          d="M59.19 13.13A38 38 0 0 1 71.25 81.50"
-          fill="none"
-          stroke="url(#logo-relevo)"
-          strokeWidth="17"
-        />
-        <polygon points="54.67,92.69 81.31,96.43 61.18,66.58" fill="#0086FF" />
-        <path
-          d="M40.81 86.87A38 38 0 0 1 28.75 18.50"
-          fill="none"
-          stroke="url(#logo-relevo)"
-          strokeWidth="17"
-        />
-        <polygon points="45.33,7.31 18.69,3.57 38.82,33.42" fill="#312783" />
-      </svg>
+      <MarcaRelevo />
     </span>
   );
 }

@@ -63,6 +63,7 @@ export function unirPaginas(paginas: PaginaMisPrestamos[]): PaginaMisPrestamos {
     ...primera,
     // Se quita lo repetido por id: si el encargado devuelve un préstamo mientras se piden las
     // páginas, ese préstamo cambia de lugar en el orden del servidor y podría salir en dos.
+    // Al revés, uno creado justo mientras se leen puede faltar hasta la siguiente recarga.
     prestamos: [
       ...new Map(
         paginas.flatMap((pagina) => pagina.prestamos).map((prestamo) => [prestamo.id, prestamo]),

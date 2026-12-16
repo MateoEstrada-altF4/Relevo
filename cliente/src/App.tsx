@@ -7,13 +7,16 @@ import Auditoria from './Auditoria.tsx';
 import Avisos from './Avisos.tsx';
 import Cuentas from './Cuentas.tsx';
 import { ProveedorAvisos, ProveedorMisAvisos } from './AvisosContexto.tsx';
-import Disponibles from './Disponibles.tsx';
 import Revision from './Revision.tsx';
 import SeccionEquipos from './SeccionEquipos.tsx';
 import SeccionInventario from './SeccionInventario.tsx';
 import Login from './Login.tsx';
 import MisAvisos from './MisAvisos.tsx';
 import MisEquipos from './MisEquipos.tsx';
+import SeccionDisponibles from './SeccionDisponibles.tsx';
+import SeccionMisSolicitudes from './SeccionMisSolicitudes.tsx';
+import Solicitudes from './Solicitudes.tsx';
+import { ProveedorSolicitudes } from './SolicitudesContexto.tsx';
 import { inicioDe, SECCIONES } from './navegacion.ts';
 import type { RutaSeccion } from './navegacion.ts';
 import Shell from './components/Shell.tsx';
@@ -36,14 +39,16 @@ const CONTENIDO: Record<RutaSeccion, (usuario: UsuarioSesion) => ReactNode> = {
   '/auditoria': () => <Auditoria />,
   '/avisos': (usuario) => <Avisos usuario={usuario} />,
   '/cuentas': (usuario) => <Cuentas usuario={usuario} />,
-  '/disponibles': () => <Disponibles />,
+  '/disponibles': () => <SeccionDisponibles />,
   '/equipos': () => <SeccionEquipos />,
   '/inventario': () => <SeccionInventario />,
   '/mis-avisos': () => <MisAvisos />,
   '/mis-equipos': (usuario) => <MisEquipos usuario={usuario} />,
   '/mis-prestamos': (usuario) => <SeccionMisPrestamos usuario={usuario} />,
+  '/mis-solicitudes': () => <SeccionMisSolicitudes />,
   '/prestamos': (usuario) => <SeccionPrestamos usuario={usuario} />,
   '/revision': () => <Revision />,
+  '/solicitudes': () => <Solicitudes />,
 };
 
 // Sin sesión vigente, pantallaPara decide qué se ve (cargando, login o cambio de contraseña) SIN
@@ -114,11 +119,19 @@ function AppConSesion({
   cerrarSesion: () => Promise<string | null>;
 }) {
   const Proveedor = usuario.rol === 'usuario' ? ProveedorMisAvisos : ProveedorAvisos;
+  const contenido = (
+    <Shell usuario={usuario} cerrarSesion={cerrarSesion}>
+      <RutasConBarraLateral usuario={usuario} />
+    </Shell>
+  );
   return (
     <Proveedor>
-      <Shell usuario={usuario} cerrarSesion={cerrarSesion}>
-        <RutasConBarraLateral usuario={usuario} />
-      </Shell>
+      {/* Solo el encargado atiende solicitudes: de ellas sale el contador de su barra lateral. */}
+      {usuario.rol === 'encargado' ? (
+        <ProveedorSolicitudes>{contenido}</ProveedorSolicitudes>
+      ) : (
+        contenido
+      )}
     </Proveedor>
   );
 }

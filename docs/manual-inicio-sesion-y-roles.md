@@ -636,7 +636,7 @@ La revisión diaria (avisos de vencidos y mantenimientos) ya corría sola, pero 
 
 ## 19. Pantallas del rol Usuario: consulta (Issue #45)
 
-El rol Usuario deja de ver solo el estado del servidor: entra a su propia barra lateral (color de acento azul, el de sus bocetos 35 a 44) con seis pantallas de **solo lectura**. Leen las rutas de la sección 17 (`GET /api/mis-prestamos`, `/api/mis-avisos` y `/api/equipos/disponibles`); pedir equipos y más tiempo es el siguiente PR (#47).
+El rol Usuario deja de ver solo el estado del servidor: entra a su propia barra lateral (color de acento azul, el de sus bocetos 35 a 44) con cinco pantallas de **solo lectura** (la 36 del boceto es «Mis equipos» con un préstamo vencido). Leen las rutas de la sección 17 (`GET /api/mis-prestamos`, `/api/mis-avisos` y `/api/equipos/disponibles`); pedir equipos y más tiempo se explica en la sección 20.
 
 ### Las pantallas
 
@@ -657,10 +657,47 @@ El rol Usuario deja de ver solo el estado del servidor: entra a su propia barra 
 - **Se pide todo el historial.** `/api/mis-prestamos` pagina de 20 en 20, pero una persona tiene pocos préstamos y los filtros y los números de las pastillas necesitan el conjunto. `useMisPrestamos` pide las páginas una tras otra (con un tope de 25) y las junta. «Mi préstamo» busca el id dentro de esa lista: el servidor solo entrega los de la cuenta, así que el de otra persona sale como «No encontramos ese préstamo entre los tuyos».
 - **El estado se calcula con la fecha de quien mira**, como en el resto de la aplicación (`estadoDe` con `hoyLocal`); el `estado` que trae el servidor no se usa para pintar. Las fechas siguen siendo de día («AAAA-MM-DD») y se convierten solo al mostrarlas (`fechaCorta`, `fechaLarga`).
 - **El nombre de quien entregó el equipo no se muestra**: el servidor no lo entrega al usuario (es un dato interno), así que el comprobante dice «El encargado».
-- **Sitios de enganche para el PR #47.** «Solicitar equipo» (en Mis equipos y en cada tarjeta de Disponibles) y «Pedir más tiempo» (en Mis equipos y en Mi préstamo) no se dibujan todavía: sus pantallas no existen. Todos dependen de `SOLICITUDES_LISTAS` en `cliente/src/enlacesSolicitudes.ts` (`false` hoy), que también guarda las direcciones. Quien agregue esas pantallas pone la bandera en `true`, añade sus rutas a `navegacion.ts` y a `CONTENIDO` (`App.tsx`), y «Mis solicitudes» a la barra.
+- **Pedir desde estas pantallas.** «Solicitar equipo» y «Pedir más tiempo» abren las pantallas de la sección 20; sus direcciones están en `cliente/src/enlacesSolicitudes.ts`.
 - **La persona de la cuenta.** Las pantallas solo muestran préstamos si la cuenta tiene su fila en `persona` (`persona.usuario_id`); sin ella, las listas salen vacías (ver sección 17). La crea la gestión de cuentas al crear una cuenta Usuario o cambiarle el rol (sección 16; las cuentas anteriores se arreglan con `npm run bd:personas`). Las pruebas e2e la vinculan por SQL (`vincularPersonaDelUsuario`, en `e2e/pruebas/ayudas.ts`).
 
 ### Pruebas
 
 - `cliente/pruebas/misPrestamos.test.ts`: la lógica pura (qué tiene en las manos, vencidos con la fecha de quien mira, filtros, conteos, unir páginas, buscar el préstamo por id, búsqueda de disponibles sin tildes, textos de los avisos) y `fechaLarga`; `cliente/pruebas/navegacion.test.ts`, con las secciones del usuario.
-- `e2e/pruebas/usuario.spec.ts`: el recorrido de las seis pantallas con datos reales (un equipo activo, uno vencido, uno devuelto, uno libre y uno de otra persona que no debe aparecer), que el usuario no abre las rutas de otros roles (ni la interfaz ni el servidor lo dejan) y viceversa, y el error de carga con «Reintentar».
+- `e2e/pruebas/usuario.spec.ts`: el recorrido de las cinco pantallas con datos reales (un equipo activo, uno vencido, uno devuelto, uno libre y uno de otra persona que no debe aparecer), que el usuario no abre las rutas de otros roles (ni la interfaz ni el servidor lo dejan) y viceversa, y el error de carga con «Reintentar».
+
+## 20. Pantallas de solicitudes: pedir y atender (Issue #47)
+
+Cierra el ciclo de la sección 17: el usuario **pide** un equipo o más tiempo y el encargado **responde**. Son cinco pantallas que usan `POST` y `GET /api/solicitudes`, `POST /api/solicitudes/:id/aprobar` y `/rechazar`; no se tocó nada del servidor. `SOLICITUDES_LISTAS` (`cliente/src/enlacesSolicitudes.ts`) pasa a `true`: desde ahora «Solicitar equipo» y «Pedir más tiempo» se dibujan en las pantallas de la sección 19.
+
+### Las pantallas
+
+| Dirección | Rol | Pantalla (boceto) | Qué hace |
+| --- | --- | --- | --- |
+| `/disponibles/solicitar` (`?equipo=ID`) | Usuario | Solicitar equipo (38) | Elegir un equipo libre (llega elegido desde su tarjeta), «Lo necesito desde», «Hasta» y «Para qué lo necesitas». Envía `POST /api/solicitudes`. |
+| `/mis-solicitudes/enviada` | Usuario | Solicitud enviada (39) | Confirma lo pedido y recuerda que **todavía no está reservado**. Sirve también para «más tiempo». |
+| `/mis-solicitudes` | Usuario | Mis solicitudes (40) | Lo que pidió y en qué quedó, con los filtros Todas / En revisión / Aprobadas / Rechazadas (con su cantidad) y páginas. Filtro y página viven en la dirección. Muestra quién respondió y la razón de un rechazo. |
+| `/mis-prestamos/:id/mas-tiempo` | Usuario | Pedir más tiempo (43) | Una ventana sobre «Mi préstamo»: nueva fecha de devolución y motivo. Se puede abrir, recargar y volver atrás porque tiene dirección. |
+| `/solicitudes` | Encargado | Atender solicitudes (45) | La bandeja: lo que espera respuesta (por defecto), aprobadas, rechazadas o todas. **Aprobar** y **Rechazar**. |
+
+En la barra, «Mis solicitudes» (entre Disponibles y Mis préstamos) es del usuario y «Solicitudes» es del encargado, con el **número de solicitudes en revisión** al lado, como el de Avisos (`SolicitudesContexto.tsx`: se pide una vez para toda la sesión, se refresca al cambiar de pantalla y cada cinco minutos, y la bandeja lo actualiza al instante cuando se responde una).
+
+### Qué pasa al responder
+
+- **Aprobar un equipo CREA el préstamo** (lo hace el servidor en una sola sentencia). La bandeja confirma («Aprobaste Laptop 07 para Ana Pérez: ya es un préstamo») y enlaza al préstamo creado. **Aprobar más tiempo** mueve el vencimiento del préstamo, y también enlaza a él.
+- **Si el servidor responde 409** (el equipo ya no está disponible, las fechas pedidas ya pasaron, el préstamo ya se devolvió…), la tarjeta muestra el motivo tal como lo manda el servidor y dice que la solicitud **sigue en revisión: se puede rechazar explicando**. Una solicitud en revisión no aparta el equipo, así que esto pasa cuando alguien más se lo llevó mientras tanto.
+- **Si otra persona ya la respondió** (409 `YA_RESPONDIDA`) o dejó de existir (404), el aviso sale arriba de la lista y la lista y el contador se vuelven a leer.
+- **Rechazar exige una razón** (el servidor responde 400 sin ella): se pide en una ventana, y la persona que pidió la lee en «Mis solicitudes».
+
+### Decisiones
+
+- **Quien decide es el servidor.** El encargado no ve «Mis solicitudes» ni el usuario «Solicitudes» (sus direcciones los devuelven al inicio), pero lo que de verdad los frena es el `403` de las rutas; la validación del formulario (`problemaDeSolicitudEquipo`, `problemaDeMasTiempo`) solo evita viajes inútiles y repite los textos del servidor.
+- **«Pedir más tiempo» se ofrece solo sobre un préstamo propio, abierto y sin otra petición esperando** (`conSolicitudPendiente`). Si se escribe la dirección de otro, se vuelve al préstamo, que explica por qué. El campo de fecha ya no deja elegir una que no sea posterior al vencimiento.
+- **«Solicitud enviada» se ve una sola vez.** La confirmación viaja en el estado de navegación (`useMarcaDeNavegacion`): al recargar ya no hay qué confirmar y se vuelve a la lista.
+- **Las fechas de día no se convierten**: `AAAA-MM-DD` viaja tal cual y se escribe con `fechaCorta`/`fechaLarga`; «hoy» es el del navegador (`hoyLocal`) y el servidor acepta un día de margen.
+- **Límite conocido:** la solicitud de un equipo aprobada no guarda el préstamo que nació de ella (`solicitud.prestamo_id` solo se llena en «más tiempo»). La bandeja lo enlaza justo al aprobar (el servidor devuelve `prestamoId`), pero en «Mis solicitudes» una solicitud de equipo aprobada lleva a la lista de préstamos, no a uno en concreto.
+- **Los avisos al usuario sobre sus solicitudes** no son avisos de «Mis avisos» (esos son de préstamos vencidos): la respuesta se lee en «Mis solicitudes».
+
+### Pruebas
+
+- `cliente/pruebas/solicitudes.test.ts`: la lógica pura (vista de la lista desde la dirección, textos de fechas y de cada estado, validación previa de los dos formularios, la marca de «Solicitud enviada», cómo se clasifica un error al responder). `cliente/pruebas/navegacion.test.ts`: las secciones nuevas.
+- `e2e/pruebas/solicitudes.spec.ts`: el recorrido completo (el usuario pide un equipo desde «Disponibles», el encargado lo aprueba y aparece como préstamo en las dos cuentas), rechazar con razón obligatoria, **el 409 provocado** (el equipo se presta a mano mientras la solicitud espera, aprobar avisa y se rechaza con una explicación), otra persona que se adelanta, pedir y aprobar más tiempo, los permisos por rol (interfaz y servidor) y el error de carga con «Reintentar».

@@ -163,3 +163,45 @@ export async function ejecutarRevision(request: APIRequestContext) {
   const r = await request.post('/api/avisos/revision');
   expect(r.status(), 'ejecutar la revisión').toBe(200);
 }
+
+// Pide un equipo por la API (como usuario), con las fechas dadas en días desde hoy (UTC). La
+// persona sale de la cuenta, así que antes hay que haberla vinculado (vincularPersonaDelUsuario).
+// Devuelve el id de la solicitud.
+export async function solicitarEquipoPorApi(
+  request: APIRequestContext,
+  equipoId: number,
+  { desde, hasta }: { desde: number; hasta: number },
+): Promise<number> {
+  await sesionPorApi(request, 'usuario');
+  const r = await request.post('/api/solicitudes', {
+    data: {
+      tipo: 'equipo',
+      equipoId,
+      fechaDesde: diaUtc(desde),
+      fechaHasta: diaUtc(hasta),
+      motivo: 'Prueba e2e',
+    },
+  });
+  expect(r.status(), 'pedir el equipo').toBe(201);
+  const { solicitud } = (await r.json()) as { solicitud: { id: number } };
+  return solicitud.id;
+}
+
+// Rechaza por la API (como encargado) todas las solicitudes que esperan respuesta, para que las de
+// una prueba no queden escondidas tras las que dejó otra en la bandeja (se muestran las más
+// antiguas primero y por páginas).
+export async function despejarSolicitudes(request: APIRequestContext) {
+  await sesionPorApi(request, 'encargado');
+  for (;;) {
+    const lista = await request.get('/api/solicitudes?estado=en_revision');
+    expect(lista.status(), 'leer las solicitudes').toBe(200);
+    const { solicitudes } = (await lista.json()) as { solicitudes: { id: number }[] };
+    if (solicitudes.length === 0) return;
+    for (const { id } of solicitudes) {
+      const r = await request.post(`/api/solicitudes/${id}/rechazar`, {
+        data: { respuesta: 'Limpieza de las pruebas e2e' },
+      });
+      expect(r.status(), 'rechazar la solicitud').toBe(200);
+    }
+  }
+}
