@@ -9,6 +9,7 @@
     "test": "node --experimental-transform-types --env-file-if-exists=../.env --test \"pruebas/**/*.test.ts\"",
     "tipos": "tsc",
     "semilla": "node --experimental-transform-types --env-file-if-exists=../.env src/sembrar.ts",
+    "demo": "node --experimental-transform-types --env-file-if-exists=../.env src/cargarDemo.ts",
     "personas": "node --experimental-transform-types --env-file-if-exists=../.env src/rellenarPersonas.ts"
   },
   "dependencies": {
