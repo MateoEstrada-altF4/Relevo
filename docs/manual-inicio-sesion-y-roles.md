@@ -568,7 +568,7 @@ Hasta aquí el administrador podía **crear** una cuenta (`POST /api/usuarios`) 
 - **Pruebas del cliente** (`cliente/pruebas/cuentas.test.ts`): los avisos del formulario, el cuerpo que se envía, qué cambió al editar y `textoUltimoAcceso` («Hoy 08:12», «Ayer 16:40», «12 oct»). E2E: `e2e/pruebas/cuentas.spec.ts` crea una cuenta Usuario, entra con la contraseña temporal, la pasa a Encargado, la desactiva y mira la auditoría.
 - **Migración:** `Relevo-db/sql/migraciones/2026-12-15-auditoria-acciones.sql` amplía las acciones que acepta `auditoria` (`cambiar_rol`, `cambiar_estado_cuenta`, etc.) en una base que ya existe. Una base nueva ya las trae.
 
-## 17. Revisión diaria programable y ficha del equipo (Issue #46)
+## 18. Revisión diaria programable y ficha del equipo (Issue #46)
 
 La revisión diaria (avisos de vencidos y mantenimientos) ya corría sola, pero su hora estaba escrita en la base y nadie veía cómo le iba. Este Issue añade tres lecturas, una escritura y dos pantallas.
 
